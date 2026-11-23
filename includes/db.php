@@ -93,6 +93,95 @@ function ensure_user_activity_tracking(): void
     $ready = true;
 }
 
+function ensure_school_year_tracking(): void
+{
+    static $ready = false;
+    if ($ready) return;
+
+    $pdo = db();
+    $pdo->exec(
+        "CREATE TABLE IF NOT EXISTS school_years (
+            id smallint unsigned NOT NULL AUTO_INCREMENT,
+            label varchar(9) NOT NULL,
+            start_date date NOT NULL,
+            end_date date NOT NULL,
+            is_active tinyint(1) NOT NULL DEFAULT 0,
+            created_at timestamp NOT NULL DEFAULT current_timestamp(),
+            PRIMARY KEY (id),
+            UNIQUE KEY uq_school_year_label (label),
+            KEY idx_school_year_active (is_active, start_date)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+    );
+
+    $reservationColumns = [];
+    foreach ($pdo->query('SHOW COLUMNS FROM reservations')->fetchAll() as $column) {
+        $reservationColumns[$column['Field']] = true;
+    }
+    $columnsToAdd = [
+        'school_year_id' => 'ALTER TABLE reservations ADD COLUMN school_year_id smallint unsigned NULL AFTER user_id',
+        'cancellation_reason' => 'ALTER TABLE reservations ADD COLUMN cancellation_reason varchar(500) NULL AFTER notes',
+        'cancelled_by' => 'ALTER TABLE reservations ADD COLUMN cancelled_by int unsigned NULL AFTER cancellation_reason',
+        'cancelled_at' => 'ALTER TABLE reservations ADD COLUMN cancelled_at datetime NULL AFTER cancelled_by',
+    ];
+    foreach ($columnsToAdd as $columnName => $sql) {
+        if (isset($reservationColumns[$columnName])) continue;
+        try {
+            $pdo->exec($sql);
+        } catch (PDOException $exception) {
+            if ((int) ($exception->errorInfo[1] ?? 0) !== 1060) throw $exception;
+        }
+    }
+
+    $dateRange = $pdo->query('SELECT MIN(DATE(created_at)) first_date, MAX(DATE(created_at)) last_date FROM reservations')->fetch();
+    $dateNow = new DateTimeImmutable('today');
+    $currentStartYear = (int) $dateNow->format('Y') - ((int) $dateNow->format('n') < 6 ? 1 : 0);
+    $firstYear = $dateRange['first_date'] ? (int) substr((string) $dateRange['first_date'], 0, 4) - 1 : $currentStartYear;
+    $lastYear = $dateRange['last_date'] ? (int) substr((string) $dateRange['last_date'], 0, 4) : $currentStartYear;
+    $firstYear = max($currentStartYear - 50, min($firstYear, $currentStartYear));
+    $lastYear = min($currentStartYear + 1, max($lastYear, $currentStartYear));
+    $pdo->exec('UPDATE school_years SET is_active = 0 WHERE is_active = 1');
+    $insertYear = $pdo->prepare(
+        'INSERT INTO school_years (label,start_date,end_date,is_active)
+         VALUES (:label,:start_date,:end_date,:active)
+         ON DUPLICATE KEY UPDATE start_date=VALUES(start_date),end_date=VALUES(end_date),is_active=VALUES(is_active)'
+    );
+    for ($year = $firstYear; $year <= $lastYear; $year++) {
+        $insertYear->execute([
+            'label' => $year . '-' . ($year + 1),
+            'start_date' => sprintf('%04d-06-01', $year),
+            'end_date' => sprintf('%04d-05-31', $year + 1),
+            'active' => $year === $currentStartYear ? 1 : 0,
+        ]);
+    }
+    $pdo->prepare(
+        "UPDATE reservations r JOIN school_years sy
+           ON sy.label = CONCAT(
+               CASE WHEN MONTH(r.created_at) >= 6 THEN YEAR(r.created_at) ELSE YEAR(r.created_at)-1 END,
+               '-',
+               CASE WHEN MONTH(r.created_at) >= 6 THEN YEAR(r.created_at)+1 ELSE YEAR(r.created_at) END
+           )
+         SET r.school_year_id = sy.id WHERE r.school_year_id IS NULL"
+    )->execute();
+
+    $schoolYearIndex = $pdo->query("SHOW INDEX FROM reservations WHERE Key_name = 'idx_reservations_school_year'")->fetch();
+    if (!$schoolYearIndex) {
+        try {
+            $pdo->exec('ALTER TABLE reservations ADD KEY idx_reservations_school_year (school_year_id)');
+        } catch (PDOException $exception) {
+            if ((int) ($exception->errorInfo[1] ?? 0) !== 1061) throw $exception;
+        }
+    }
+    $schoolYearConstraint = $pdo->query("SELECT 1 FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE() AND TABLE_NAME = 'reservations' AND CONSTRAINT_NAME = 'fk_reservations_school_year'")->fetchColumn();
+    if (!$schoolYearConstraint) {
+        $pdo->exec('ALTER TABLE reservations ADD CONSTRAINT fk_reservations_school_year FOREIGN KEY (school_year_id) REFERENCES school_years(id) ON UPDATE CASCADE ON DELETE RESTRICT');
+    }
+    $cancelledByConstraint = $pdo->query("SELECT 1 FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE() AND TABLE_NAME = 'reservations' AND CONSTRAINT_NAME = 'fk_reservations_cancelled_by'")->fetchColumn();
+    if (!$cancelledByConstraint) {
+        $pdo->exec('ALTER TABLE reservations ADD CONSTRAINT fk_reservations_cancelled_by FOREIGN KEY (cancelled_by) REFERENCES users(id) ON UPDATE CASCADE ON DELETE SET NULL');
+    }
+    $ready = true;
+}
+
 function ensure_student_catalog_choices(): void
 {
     static $ready = false;

@@ -144,24 +144,57 @@ CREATE TABLE IF NOT EXISTS `inventory` (
 -- Reservations and order history
 -- -----------------------------------------------------------------------------
 
+CREATE TABLE IF NOT EXISTS `school_years` (
+  `id` smallint unsigned NOT NULL AUTO_INCREMENT,
+  `label` varchar(9) NOT NULL,
+  `start_date` date NOT NULL,
+  `end_date` date NOT NULL,
+  `is_active` tinyint(1) NOT NULL DEFAULT 0,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_school_year_label` (`label`),
+  KEY `idx_school_year_active` (`is_active`,`start_date`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+UPDATE `school_years` SET `is_active` = 0 WHERE `is_active` = 1;
+
+INSERT INTO `school_years` (`label`,`start_date`,`end_date`,`is_active`)
+SELECT CONCAT(`start_year`, '-', `start_year` + 1),
+       STR_TO_DATE(CONCAT(`start_year`, '-06-01'), '%Y-%m-%d'),
+       STR_TO_DATE(CONCAT(`start_year` + 1, '-05-31'), '%Y-%m-%d'),
+       1
+FROM (SELECT YEAR(CURDATE()) - IF(MONTH(CURDATE()) < 6, 1, 0) AS `start_year`) AS `active_school_year`
+ON DUPLICATE KEY UPDATE `is_active` = 1;
+
 CREATE TABLE IF NOT EXISTS `reservations` (
   `id` bigint unsigned NOT NULL AUTO_INCREMENT,
   `reservation_code` varchar(30) NOT NULL,
   `user_id` int unsigned NOT NULL,
+  `school_year_id` smallint unsigned DEFAULT NULL,
   `status` enum('pending','processing','ready','claimed','cancelled') NOT NULL DEFAULT 'pending',
   `total_amount` decimal(10,2) unsigned NOT NULL DEFAULT 0.00,
   `preferred_claim_date` date DEFAULT NULL,
   `notes` varchar(500) DEFAULT NULL,
+  `cancellation_reason` varchar(500) DEFAULT NULL,
+  `cancelled_by` int unsigned DEFAULT NULL,
+  `cancelled_at` datetime DEFAULT NULL,
   `claimed_at` datetime DEFAULT NULL,
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
   `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_reservations_code` (`reservation_code`),
   KEY `idx_reservations_user` (`user_id`),
+  KEY `idx_reservations_school_year` (`school_year_id`),
   KEY `idx_reservations_status_created` (`status`,`created_at`),
   CONSTRAINT `fk_reservations_user`
     FOREIGN KEY (`user_id`) REFERENCES `users` (`id`)
-    ON UPDATE CASCADE ON DELETE RESTRICT
+    ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT `fk_reservations_school_year`
+    FOREIGN KEY (`school_year_id`) REFERENCES `school_years` (`id`)
+    ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT `fk_reservations_cancelled_by`
+    FOREIGN KEY (`cancelled_by`) REFERENCES `users` (`id`)
+    ON UPDATE CASCADE ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS `reservation_items` (

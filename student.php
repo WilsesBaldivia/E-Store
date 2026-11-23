@@ -11,6 +11,8 @@ if (basename($requestedPath) === 'student.php') {
 }
 
 $user = require_student();
+ensure_school_year_tracking();
+$activeSchoolYear = db()->query('SELECT id,label FROM school_years WHERE is_active=1 ORDER BY start_date DESC LIMIT 1')->fetch() ?: null;
 $view = (string) ($_GET['view'] ?? 'home');
 $view = in_array($view, ['home', 'shop', 'cart', 'checkout', 'history', 'voucher'], true) ? $view : 'home';
 $errors = [];
@@ -117,11 +119,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
 
                 $code = 'CSC-' . date('ymd') . '-' . strtoupper(bin2hex(random_bytes(2)));
+                $activeSchoolYearId = (int) $pdo->query('SELECT id FROM school_years WHERE is_active = 1 ORDER BY start_date DESC LIMIT 1')->fetchColumn();
+                if ($activeSchoolYearId < 1) throw new RuntimeException('The active school year is not configured. Please contact the store administrator.');
                 $insertReservation = $pdo->prepare(
-                    "INSERT INTO reservations (reservation_code, user_id, status, total_amount, preferred_claim_date, notes)
-                     VALUES (:code, :user_id, 'pending', :total, :claim_date, :notes)"
+                    "INSERT INTO reservations (reservation_code, user_id, school_year_id, status, total_amount, preferred_claim_date, notes)
+                     VALUES (:code, :user_id, :school_year_id, 'pending', :total, :claim_date, :notes)"
                 );
-                $insertReservation->execute(['code' => $code, 'user_id' => $user['id'], 'total' => $total, 'claim_date' => $claimDate, 'notes' => $notes ?: null]);
+                $insertReservation->execute(['code' => $code, 'user_id' => $user['id'], 'school_year_id' => $activeSchoolYearId, 'total' => $total, 'claim_date' => $claimDate, 'notes' => $notes ?: null]);
                 $reservationId = (int) $pdo->lastInsertId();
                 $insertItem = $pdo->prepare(
                     'INSERT INTO reservation_items (reservation_id, variant_id, product_name, variant_name, unit_price, quantity, subtotal)
@@ -347,8 +351,9 @@ $reservations = [];
 $openCount = 0;
 if (in_array($view, ['home', 'history'], true)) {
     $reservationQuery = db()->prepare(
-        "SELECT r.*, GROUP_CONCAT(CONCAT(ri.product_name, ' x ', ri.quantity) ORDER BY ri.id SEPARATOR ', ') AS items
-         FROM reservations r LEFT JOIN reservation_items ri ON ri.reservation_id = r.id
+        "SELECT r.*, sy.label school_year, GROUP_CONCAT(CONCAT(ri.product_name, ' x ', ri.quantity) ORDER BY ri.id SEPARATOR ', ') AS items
+         FROM reservations r LEFT JOIN school_years sy ON sy.id = r.school_year_id
+         LEFT JOIN reservation_items ri ON ri.reservation_id = r.id
          WHERE r.user_id = :user_id GROUP BY r.id ORDER BY r.created_at DESC"
     );
     $reservationQuery->execute(['user_id' => $user['id']]);
@@ -373,8 +378,9 @@ if ($view === 'home') {
 $voucher = null;
 if ($view === 'voucher' && isset($_GET['code'])) {
     $voucherQuery = db()->prepare(
-        "SELECT r.*, GROUP_CONCAT(CONCAT(ri.product_name, IF(ri.variant_name IS NULL, '', CONCAT(' - ', ri.variant_name)), ' x ', ri.quantity) ORDER BY ri.id SEPARATOR '||') AS items
-         FROM reservations r LEFT JOIN reservation_items ri ON ri.reservation_id = r.id
+        "SELECT r.*, sy.label school_year, GROUP_CONCAT(CONCAT(ri.product_name, IF(ri.variant_name IS NULL, '', CONCAT(' - ', ri.variant_name)), ' x ', ri.quantity) ORDER BY ri.id SEPARATOR '||') AS items
+         FROM reservations r LEFT JOIN school_years sy ON sy.id = r.school_year_id
+         LEFT JOIN reservation_items ri ON ri.reservation_id = r.id
          WHERE r.user_id = :user_id AND r.reservation_code = :code GROUP BY r.id"
     );
     $voucherQuery->execute(['user_id' => $user['id'], 'code' => (string) $_GET['code']]);
@@ -407,6 +413,8 @@ if ($view === 'voucher' && isset($_GET['code'])) {
       <section class="panel section-card"><div class="panel-heading"><div><span class="overline">ANNOUNCEMENTS</span><h2>Important store updates</h2></div></div><?php if (!$announcements): ?><p class="empty-state">No active announcements for your academic level.</p><?php else: ?><div class="announcement-list"><?php foreach ($announcements as $notice): ?><article><i class="bx bx-bell"></i><div><strong><?= h($notice['title']) ?></strong><p><?= h($notice['content']) ?></p></div></article><?php endforeach; ?></div><?php endif; ?></section>
     <?php elseif ($view === 'shop'): ?>
       <section class="catalog-heading"><div><span class="overline">OFFICIAL CAMPUS COLLECTION</span><h2>Find your school essentials</h2><p>Select your academic level first, then choose the correct department, size, or grade.</p></div><div class="catalog-assurances"><span><i class="bx bx-check-shield"></i> Official products</span><span><i class="bx bx-store"></i> Campus pickup</span></div></section>
+      <?php $catalogCategories = array_values(array_unique(array_column($catalogGroups, 'category'))); ?>
+      <?php if (count($catalogCategories) > 1): ?><nav class="shop-category-tabs" aria-label="Product categories" data-shop-tabs><button type="button" class="active" data-shop-category="all">All items</button><?php foreach ($catalogCategories as $catalogCategory): ?><button type="button" data-shop-category="<?= h($catalogCategory) ?>"><?= h($catalogCategory) ?></button><?php endforeach; ?></nav><?php endif; ?>
       <section class="product-grid catalog-groups">
         <?php if (!$catalogGroups): ?><div class="panel empty-state">No products have been added by the administrator yet.</div><?php endif; ?>
         <?php foreach ($catalogGroups as $groupKey => $group):
@@ -449,7 +457,7 @@ if ($view === 'voucher' && isset($_GET['code'])) {
             $initialImagePath = null;
             $levelBadge = implode(' · ', array_map(static fn (string $level): string => strtoupper(str_replace(['Junior High School', 'Senior High School'], ['JHS', 'SHS'], $level)), $selectableLevels));
         ?>
-          <article class="product-card catalog-group-card" data-catalog-group="<?= h($groupKey) ?>">
+          <article class="product-card catalog-group-card" data-catalog-group="<?= h($groupKey) ?>" data-catalog-category="<?= h($group['category']) ?>">
             <div class="product-image <?= $groupKey === 'books' ? 'book-green' : '' ?>" data-catalog-image>
               <img data-product-photo src="<?= h($initialImagePath) ?>" alt="<?= h($group['name']) ?>" <?= $initialImagePath ? '' : 'hidden' ?>>
               <i data-product-icon class="bx <?= h($group['icon']) ?>" <?= $initialImagePath ? 'hidden' : '' ?>></i>
@@ -526,11 +534,11 @@ if ($view === 'voucher' && isset($_GET['code'])) {
         </section>
       </div>
     <?php elseif ($view === 'checkout'): ?>
-      <section class="page-heading"><span class="overline">CHECKOUT</span><h2>Complete your reservation</h2><p>Payment will be collected when the order is claimed on campus.</p></section><div class="checkout-layout"><form method="post" class="panel checkout-form"><?= csrf_field() ?><input type="hidden" name="action" value="reserve"><label>Student name</label><input value="<?= h($fullName) ?>" readonly><label>Student ID</label><input value="<?= h($user['student_id']) ?>" readonly><label for="claimDate">Preferred claiming date</label><input id="claimDate" type="date" name="preferred_claim_date" min="<?= date('Y-m-d') ?>" required><label for="notes">Notes</label><textarea id="notes" name="notes" maxlength="500"></textarea><button class="checkout-button" <?= !$cartRows ? 'disabled' : '' ?>>Place reservation</button></form><aside class="panel summary-card"><h2>Order summary</h2><?php foreach ($cartRows as $row): ?><p><?= h($row['name']) ?> x <?= (int) $row['quantity'] ?> <b>&#8369;<?= number_format($row['price'] * $row['quantity'], 2) ?></b></p><?php endforeach; ?><hr><strong>Total: &#8369;<?= number_format($cartTotal, 2) ?></strong></aside></div>
+      <section class="page-heading"><span class="overline">CHECKOUT</span><h2>Complete your reservation</h2><p>Payment will be collected when the order is claimed on campus.</p></section><div class="checkout-layout"><form method="post" class="panel checkout-form"><?= csrf_field() ?><input type="hidden" name="action" value="reserve"><label>Student name</label><input value="<?= h($fullName) ?>" readonly><label>Student ID</label><input value="<?= h($user['student_id']) ?>" readonly><label>School year</label><input value="<?= h((string)($activeSchoolYear['label'] ?? 'Not set')) ?>" readonly><label for="claimDate">Preferred claiming date</label><input id="claimDate" type="date" name="preferred_claim_date" min="<?= date('Y-m-d') ?>" required><label for="notes">Notes</label><textarea id="notes" name="notes" maxlength="500"></textarea><button class="checkout-button" <?= !$cartRows ? 'disabled' : '' ?>>Place reservation</button></form><aside class="panel summary-card"><h2>Order summary</h2><?php foreach ($cartRows as $row): ?><p><?= h($row['name']) ?> x <?= (int) $row['quantity'] ?> <b>&#8369;<?= number_format($row['price'] * $row['quantity'], 2) ?></b></p><?php endforeach; ?><hr><strong>Total: &#8369;<?= number_format($cartTotal, 2) ?></strong></aside></div>
     <?php elseif ($view === 'history'): ?>
-      <section class="page-heading"><span class="overline">ORDER RECORDS</span><h2>Reservation history</h2></section><section class="panel section-card"><div class="table-wrap"><table><thead><tr><th>Voucher</th><th>Date</th><th>Items</th><th>Total</th><th>Status</th></tr></thead><tbody><?php if (!$reservations): ?><tr><td colspan="5" class="empty-state">No reservations yet.</td></tr><?php endif; ?><?php foreach ($reservations as $reservation): ?><tr><td><a href="student?view=voucher&amp;code=<?= urlencode($reservation['reservation_code']) ?>"><strong><?= h($reservation['reservation_code']) ?></strong></a></td><td><?= h(date('M d, Y', strtotime($reservation['created_at']))) ?></td><td><?= h($reservation['items'] ?: 'No item details') ?></td><td>&#8369;<?= number_format((float) $reservation['total_amount'], 2) ?></td><td><span class="status <?= h($reservation['status']) ?>"><?= h(ucwords($reservation['status'])) ?></span></td></tr><?php endforeach; ?></tbody></table></div></section>
+      <section class="page-heading"><span class="overline">ORDER RECORDS</span><h2>Reservation history</h2></section><section class="panel section-card"><div class="table-wrap"><table><thead><tr><th>Voucher</th><th>School year</th><th>Date</th><th>Items</th><th>Total</th><th>Status</th></tr></thead><tbody><?php if (!$reservations): ?><tr><td colspan="6" class="empty-state">No reservations yet.</td></tr><?php endif; ?><?php foreach ($reservations as $reservation): ?><tr><td><a href="student?view=voucher&amp;code=<?= urlencode($reservation['reservation_code']) ?>"><strong><?= h($reservation['reservation_code']) ?></strong></a></td><td><?= h((string)($reservation['school_year'] ?? '—')) ?></td><td><?= h(date('M d, Y', strtotime($reservation['created_at']))) ?></td><td><?= h($reservation['items'] ?: 'No item details') ?></td><td>&#8369;<?= number_format((float) $reservation['total_amount'], 2) ?></td><td><span class="status <?= h($reservation['status']) ?>"><?= h(ucwords($reservation['status'])) ?></span></td></tr><?php endforeach; ?></tbody></table></div></section>
     <?php else: ?>
-        <?php if (!$voucher): ?><section class="panel section-card empty-state">Voucher not found.</section><?php else: ?><section class="voucher panel"><div class="voucher-head"><span class="mini-seal"><img class="site-logo" src="assets/images/cscqc-estore-logo.png" alt="CSCQC E-Store"></span><div><span class="overline">DIGITAL ORDER RESERVATION VOUCHER</span><h2>CSCQC E-Store</h2></div><button type="button" class="secondary-button no-print" onclick="window.print()">Print voucher</button></div><div class="voucher-code"><?= h($voucher['reservation_code']) ?></div><dl><div><dt>Student</dt><dd><?= h($fullName) ?></dd></div><div><dt>Student ID</dt><dd><?= h($user['student_id']) ?></dd></div><div><dt>Claiming date</dt><dd><?= h(date('M d, Y', strtotime($voucher['preferred_claim_date']))) ?></dd></div><div><dt>Status</dt><dd><?= h(ucwords($voucher['status'])) ?></dd></div></dl><h3>Reserved items</h3><ul><?php foreach (explode('||', (string) $voucher['items']) as $item): ?><li><?= h($item) ?></li><?php endforeach; ?></ul><div class="voucher-total">Total payable on campus: <strong>&#8369;<?= number_format((float) $voucher['total_amount'], 2) ?></strong></div><p>Present this voucher and your CSCQC student ID when claiming your order.</p></section><?php endif; ?>
+        <?php if (!$voucher): ?><section class="panel section-card empty-state">Voucher not found.</section><?php else: ?><section class="voucher panel"><div class="voucher-head"><span class="mini-seal"><img class="site-logo" src="assets/images/cscqc-estore-logo.png" alt="CSCQC E-Store"></span><div><span class="overline">DIGITAL ORDER RESERVATION VOUCHER</span><h2>CSCQC E-Store</h2></div><button type="button" class="secondary-button no-print" onclick="window.print()">Print voucher</button></div><div class="voucher-code"><?= h($voucher['reservation_code']) ?></div><dl><div><dt>Student</dt><dd><?= h($fullName) ?></dd></div><div><dt>Student ID</dt><dd><?= h($user['student_id']) ?></dd></div><div><dt>School year</dt><dd><?= h((string)($voucher['school_year'] ?? '—')) ?></dd></div><div><dt>Claiming date</dt><dd><?= h(date('M d, Y', strtotime($voucher['preferred_claim_date']))) ?></dd></div><div><dt>Status</dt><dd><?= h(ucwords($voucher['status'])) ?></dd></div></dl><h3>Reserved items</h3><ul><?php foreach (explode('||', (string) $voucher['items']) as $item): ?><li><?= h($item) ?></li><?php endforeach; ?></ul><?php if (!empty($voucher['cancellation_reason'])): ?><p><strong>Cancellation reason:</strong> <?= h($voucher['cancellation_reason']) ?></p><?php endif; ?><div class="voucher-total">Total payable on campus: <strong>&#8369;<?= number_format((float) $voucher['total_amount'], 2) ?></strong></div><p>Present this voucher and your CSCQC student ID when claiming your order.</p></section><?php endif; ?>
     <?php endif; ?>
 
     <div class="product-zoom-modal" data-product-zoom-modal hidden>

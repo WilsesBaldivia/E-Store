@@ -129,9 +129,20 @@ document.addEventListener('DOMContentLoaded', () => {
     reservationRows.forEach((row, index) => {
       row.dataset.originalOrder = String(index);
       const terminal = row.querySelector('.badge.cancelled, .badge.claimed');
-      if (!terminal) return;
       const select = row.querySelector('.reservation-action select');
       const save = row.querySelector('.reservation-action button');
+      const cancelFields = row.querySelector('[data-cancel-fields]');
+      const reasonField = cancelFields?.querySelector('[name="cancellation_reason"]');
+      const passwordField = cancelFields?.querySelector('[name="confirm_password"]');
+      const updateCancelFields = () => {
+        const cancelling = select?.value === 'cancelled' && !terminal;
+        if (cancelFields) cancelFields.hidden = !cancelling;
+        if (reasonField) reasonField.required = Boolean(cancelling);
+        if (passwordField) passwordField.required = Boolean(cancelling);
+      };
+      select?.addEventListener('change', updateCancelFields);
+      updateCancelFields();
+      if (!terminal) return;
       if (select) select.disabled = true;
       if (save) {
         save.disabled = true;
@@ -145,6 +156,7 @@ document.addEventListener('DOMContentLoaded', () => {
     toolbar.innerHTML = '<label class="reservation-search"><i class="bx bx-search"></i><input type="search" placeholder="Search voucher or student" aria-label="Search reservations"></label><label class="reservation-status-select"><span>Status</span><select data-reservation-status><option value="all">All statuses</option><option value="pending">Pending</option><option value="processing">Processing</option><option value="ready">Ready</option><option value="claimed">Claimed</option><option value="cancelled">Cancelled</option></select></label><label><span>Sort by</span><select data-reservation-sort><option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="total-high">Highest total</option><option value="total-low">Lowest total</option><option value="student">Student A–Z</option></select></label>';
     reservationsPanel.querySelector('.data-view-heading')?.insertAdjacentElement('afterend', toolbar);
     const search = toolbar.querySelector('input');
+    search.placeholder = 'Enter voucher code or search student';
     const status = toolbar.querySelector('[data-reservation-status]');
     const sort = toolbar.querySelector('[data-reservation-sort]');
     const tbody = reservationsPanel.querySelector('tbody');
@@ -164,6 +176,10 @@ document.addEventListener('DOMContentLoaded', () => {
       return `<button type="button" data-status-tab="${value}" class="${value === 'all' ? 'active' : ''}"><span>${statusLabels[value]}</span><b>${count}</b></button>`;
     }).join('');
     counter?.replaceWith(statusTabs);
+    const lookup = document.createElement('section');
+    lookup.className = 'reservation-lookup';
+    lookup.hidden = true;
+    reservationsPanel.querySelector('.table-wrap')?.insertAdjacentElement('beforebegin', lookup);
     const empty = document.createElement('p');
     empty.className = 'reservation-empty';
     empty.textContent = 'No reservations match your search or filter.';
@@ -175,13 +191,13 @@ document.addEventListener('DOMContentLoaded', () => {
       const query = search.value.trim().toLowerCase();
       const selectedStatus = status.value;
       const sorted = [...reservationRows].sort((a, b) => {
-        if (sort.value === 'oldest') return Date.parse(cellText(a, 'Date')) - Date.parse(cellText(b, 'Date'));
+        if (sort.value === 'oldest') return Date.parse(cellText(a, 'Created')) - Date.parse(cellText(b, 'Created'));
         if (sort.value === 'total-high' || sort.value === 'total-low') {
           const amount = row => Number(cellText(row, 'Total').replace(/[^0-9.]/g, '')) || 0;
           return sort.value === 'total-high' ? amount(b) - amount(a) : amount(a) - amount(b);
         }
         if (sort.value === 'student') return cellText(a, 'Student').localeCompare(cellText(b, 'Student'));
-        return Date.parse(cellText(b, 'Date')) - Date.parse(cellText(a, 'Date'));
+        return Date.parse(cellText(b, 'Created')) - Date.parse(cellText(a, 'Created'));
       });
       sorted.forEach(row => tbody.appendChild(row));
       let visible = 0;
@@ -196,6 +212,65 @@ document.addEventListener('DOMContentLoaded', () => {
         tab.classList.toggle('active', tab.dataset.statusTab === selectedStatus);
       });
       empty.hidden = visible !== 0;
+      const codeMatches = query ? reservationRows.filter((row) => cellText(row, 'Voucher').toLowerCase().includes(query)) : [];
+      const match = codeMatches.find((row) => cellText(row, 'Voucher').toLowerCase() === query)
+        || codeMatches.find((row) => !row.hidden)
+        || codeMatches[0];
+      lookup.replaceChildren();
+      lookup.hidden = !query;
+      if (query && match) {
+        const title = document.createElement('h3');
+        title.textContent = `Voucher ${cellText(match, 'Voucher')}`;
+        const summary = document.createElement('p');
+        summary.className = 'reservation-lookup-summary';
+        summary.textContent = `${cellText(match, 'Student')} · ${match.dataset.schoolYear || 'School year not recorded'} · Created ${match.dataset.created || ''} · ${cellText(match, 'Status')}`;
+        lookup.append(title, summary);
+        const merchandise = document.createElement('div');
+        merchandise.className = 'reservation-lookup-items';
+        let items = [];
+        try { items = JSON.parse(match.dataset.items || '[]'); } catch (error) { items = []; }
+        if (!items.length) {
+          const noItems = document.createElement('p');
+          noItems.textContent = 'No merchandise details are attached to this reservation.';
+          merchandise.append(noItems);
+        } else {
+          items.forEach((item) => {
+            const itemLine = document.createElement('article');
+            const name = document.createElement('strong');
+            name.textContent = item.product_name || 'Item';
+            const variant = document.createElement('span');
+            variant.textContent = [item.variant_name, `Qty ${item.quantity}`, `₱${Number(item.subtotal).toFixed(2)}`].filter(Boolean).join(' · ');
+            itemLine.append(name, variant);
+            merchandise.append(itemLine);
+          });
+        }
+        lookup.append(merchandise);
+        if (match.dataset.cancelReason) {
+          const reason = document.createElement('p');
+          reason.className = 'reservation-cancel-reason';
+          reason.textContent = `Cancellation reason: ${match.dataset.cancelReason}`;
+          lookup.append(reason);
+        }
+        const reservationForm = match.querySelector('.reservation-action');
+        const markClaimed = document.createElement('button');
+        markClaimed.type = 'button';
+        markClaimed.className = 'reservation-mark-claimed';
+        markClaimed.textContent = cellText(match, 'Status').toLowerCase() === 'claimed' ? 'Already claimed' : 'Mark as claimed';
+        markClaimed.disabled = !reservationForm || ['claimed', 'cancelled'].includes(cellText(match, 'Status').toLowerCase());
+        markClaimed.addEventListener('click', () => {
+          const select = reservationForm?.querySelector('select[name="status"]');
+          if (!select || !reservationForm) return;
+          select.value = 'claimed';
+          select.dispatchEvent(new Event('change', { bubbles: true }));
+          reservationForm.requestSubmit();
+        });
+        lookup.append(markClaimed);
+      } else if (query) {
+        const noMatch = document.createElement('p');
+        noMatch.className = 'reservation-lookup-no-match';
+        noMatch.textContent = 'No voucher code found. Check the code and try again.';
+        lookup.append(noMatch);
+      }
     };
     statusTabs.addEventListener('click', (event) => {
       const tab = event.target.closest('[data-status-tab]');
@@ -207,6 +282,30 @@ document.addEventListener('DOMContentLoaded', () => {
     status.addEventListener('change', applyReservations);
     sort.addEventListener('change', applyReservations);
   }
+
+  const productTabs = document.querySelector('[data-product-admin-tabs]');
+  if (productTabs) {
+    const panels = [...document.querySelectorAll('[data-product-admin-panel]')];
+    productTabs.addEventListener('click', (event) => {
+      const tab = event.target.closest('[data-product-admin-tab]');
+      if (!tab) return;
+      productTabs.querySelectorAll('[data-product-admin-tab]').forEach((button) => {
+        const active = button === tab;
+        button.classList.toggle('active', active);
+        button.setAttribute('aria-selected', active ? 'true' : 'false');
+      });
+      panels.forEach((panel) => { panel.hidden = panel.dataset.productAdminPanel !== tab.dataset.productAdminTab; });
+    });
+  }
+
+  const categoryTabs = document.querySelector('[data-product-category-tabs]');
+  const productRows = [...document.querySelectorAll('[data-admin-product-row]')];
+  categoryTabs?.addEventListener('click', (event) => {
+    const tab = event.target.closest('[data-product-category]');
+    if (!tab) return;
+    categoryTabs.querySelectorAll('[data-product-category]').forEach((button) => button.classList.toggle('active', button === tab));
+    productRows.forEach((row) => { row.hidden = tab.dataset.productCategory !== 'all' && row.dataset.productCategory !== tab.dataset.productCategory; });
+  });
 
   const userSearch = document.querySelector('[data-user-search]');
   const userRows = [...document.querySelectorAll('[data-user-row]')];

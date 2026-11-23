@@ -17,6 +17,24 @@ document.addEventListener('DOMContentLoaded', () => {
   const sidebar = document.querySelector('[data-sidebar]');
   button?.addEventListener('click', () => sidebar?.classList.toggle('open'));
 
+  const shopTabs = document.querySelector('[data-shop-tabs]');
+  if (shopTabs) {
+    const cards = [...document.querySelectorAll('[data-catalog-group]')];
+    shopTabs.addEventListener('click', (event) => {
+      const tab = event.target.closest('[data-shop-category]');
+      if (!tab) return;
+      const selectedCategory = tab.dataset.shopCategory;
+      shopTabs.querySelectorAll('[data-shop-category]').forEach((item) => {
+        const selected = item === tab;
+        item.classList.toggle('active', selected);
+        item.setAttribute('aria-pressed', selected ? 'true' : 'false');
+      });
+      cards.forEach((card) => {
+        card.hidden = selectedCategory !== 'all' && card.dataset.catalogCategory !== selectedCategory;
+      });
+    });
+  }
+
   document.querySelectorAll('[data-catalog-form]').forEach((form) => {
     const catalogCard = form.closest('.catalog-group-card');
     const catalogGroup = catalogCard?.dataset.catalogGroup || '';
