@@ -62,7 +62,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $pdo = db();
                 $pdo->beginTransaction();
                 $reservationId = (int) ($_POST['id'] ?? 0);
-                $reservationQuery = $pdo->prepare('SELECT id, status FROM reservations WHERE id = :id FOR UPDATE');
+                $reservationQuery = $pdo->prepare('SELECT id, reservation_code, status FROM reservations WHERE id = :id FOR UPDATE');
                 $reservationQuery->execute(['id' => $reservationId]);
                 $reservation = $reservationQuery->fetch();
                 if (!$reservation) {
@@ -70,6 +70,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
 
                 $currentStatus = (string) $reservation['status'];
+                if ($status === 'claimed' && !hash_equals(strtoupper((string) $reservation['reservation_code']), strtoupper(trim((string) ($_POST['claim_confirmation_code'] ?? ''))))) {
+                    throw new RuntimeException('Search the complete voucher code and confirm the merchandise before marking this order claimed.');
+                }
                 if (in_array($currentStatus, ['claimed', 'cancelled'], true) && $currentStatus !== $status) {
                     throw new RuntimeException('Completed and cancelled reservations are locked.');
                 }

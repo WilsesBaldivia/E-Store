@@ -175,6 +175,8 @@ CREATE TABLE IF NOT EXISTS `reservations` (
   `total_amount` decimal(10,2) unsigned NOT NULL DEFAULT 0.00,
   `preferred_claim_date` date DEFAULT NULL,
   `notes` varchar(500) DEFAULT NULL,
+  `payment_method` varchar(20) NOT NULL DEFAULT 'cash',
+  `terms_accepted_at` datetime DEFAULT NULL,
   `cancellation_reason` varchar(500) DEFAULT NULL,
   `cancelled_by` int unsigned DEFAULT NULL,
   `cancelled_at` datetime DEFAULT NULL,

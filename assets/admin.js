@@ -134,6 +134,11 @@ document.addEventListener('DOMContentLoaded', () => {
       const cancelFields = row.querySelector('[data-cancel-fields]');
       const reasonField = cancelFields?.querySelector('[name="cancellation_reason"]');
       const passwordField = cancelFields?.querySelector('[name="confirm_password"]');
+      const reservationForm = row.querySelector('.reservation-action');
+      const claimCodeField = document.createElement('input');
+      claimCodeField.type = 'hidden';
+      claimCodeField.name = 'claim_confirmation_code';
+      reservationForm?.append(claimCodeField);
       const updateCancelFields = () => {
         const cancelling = select?.value === 'cancelled' && !terminal;
         if (cancelFields) cancelFields.hidden = !cancelling;
@@ -213,7 +218,8 @@ document.addEventListener('DOMContentLoaded', () => {
       });
       empty.hidden = visible !== 0;
       const codeMatches = query ? reservationRows.filter((row) => cellText(row, 'Voucher').toLowerCase().includes(query)) : [];
-      const match = codeMatches.find((row) => cellText(row, 'Voucher').toLowerCase() === query)
+      const exactMatch = codeMatches.find((row) => cellText(row, 'Voucher').toLowerCase() === query);
+      const match = exactMatch
         || codeMatches.find((row) => !row.hidden)
         || codeMatches[0];
       lookup.replaceChildren();
@@ -225,6 +231,12 @@ document.addEventListener('DOMContentLoaded', () => {
         summary.className = 'reservation-lookup-summary';
         summary.textContent = `${cellText(match, 'Student')} · ${match.dataset.schoolYear || 'School year not recorded'} · Created ${match.dataset.created || ''} · ${cellText(match, 'Status')}`;
         lookup.append(title, summary);
+        if (!exactMatch) {
+          const exactCodeHint = document.createElement('p');
+          exactCodeHint.className = 'reservation-lookup-summary';
+          exactCodeHint.textContent = 'Enter the full voucher code to enable the claim action.';
+          lookup.append(exactCodeHint);
+        }
         const merchandise = document.createElement('div');
         merchandise.className = 'reservation-lookup-items';
         let items = [];
@@ -256,10 +268,12 @@ document.addEventListener('DOMContentLoaded', () => {
         markClaimed.type = 'button';
         markClaimed.className = 'reservation-mark-claimed';
         markClaimed.textContent = cellText(match, 'Status').toLowerCase() === 'claimed' ? 'Already claimed' : 'Mark as claimed';
-        markClaimed.disabled = !reservationForm || ['claimed', 'cancelled'].includes(cellText(match, 'Status').toLowerCase());
+        markClaimed.disabled = !reservationForm || !exactMatch || ['claimed', 'cancelled'].includes(cellText(match, 'Status').toLowerCase());
         markClaimed.addEventListener('click', () => {
           const select = reservationForm?.querySelector('select[name="status"]');
           if (!select || !reservationForm) return;
+          const confirmationCodeField = reservationForm.querySelector('[name="claim_confirmation_code"]');
+          if (confirmationCodeField) confirmationCodeField.value = cellText(match, 'Voucher');
           select.value = 'claimed';
           select.dispatchEvent(new Event('change', { bubbles: true }));
           reservationForm.requestSubmit();

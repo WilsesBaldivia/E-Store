@@ -119,6 +119,8 @@ function ensure_school_year_tracking(): void
     }
     $columnsToAdd = [
         'school_year_id' => 'ALTER TABLE reservations ADD COLUMN school_year_id smallint unsigned NULL AFTER user_id',
+        'payment_method' => "ALTER TABLE reservations ADD COLUMN payment_method varchar(20) NOT NULL DEFAULT 'cash' AFTER notes",
+        'terms_accepted_at' => 'ALTER TABLE reservations ADD COLUMN terms_accepted_at datetime NULL AFTER payment_method',
         'cancellation_reason' => 'ALTER TABLE reservations ADD COLUMN cancellation_reason varchar(500) NULL AFTER notes',
         'cancelled_by' => 'ALTER TABLE reservations ADD COLUMN cancelled_by int unsigned NULL AFTER cancellation_reason',
         'cancelled_at' => 'ALTER TABLE reservations ADD COLUMN cancelled_at datetime NULL AFTER cancelled_by',
