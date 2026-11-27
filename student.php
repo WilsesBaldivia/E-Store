@@ -12,6 +12,7 @@ if (basename($requestedPath) === 'student.php') {
 
 $user = require_student();
 ensure_school_year_tracking();
+ensure_student_order_notifications();
 $activeSchoolYear = db()->query('SELECT id,label FROM school_years WHERE is_active=1 ORDER BY start_date DESC LIMIT 1')->fetch() ?: null;
 $schoolYearDisplay = static fn (string $label): string => 'School Year ' . str_replace('-', "\u{2013}", $label);
 $view = (string) ($_GET['view'] ?? 'home');
@@ -29,6 +30,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif ($action === 'logout') {
         logout_user();
         redirect('./');
+    } elseif ($action === 'read_order_notifications') {
+        $readNotifications = db()->prepare('UPDATE student_order_notifications SET read_at = NOW() WHERE student_id = :student_id AND read_at IS NULL');
+        $readNotifications->execute(['student_id' => (int) $user['id']]);
+        set_flash('success', 'Order notifications marked as read.');
+        redirect('student?view=' . urlencode($view));
     } elseif ($action === 'cancel_reservation') {
         $reservationId = filter_input(INPUT_POST, 'reservation_id', FILTER_VALIDATE_INT);
         $reason = trim((string) ($_POST['cancellation_reason'] ?? ''));
@@ -417,6 +423,18 @@ $openCount = 0;
     }));
 }
 $readyReservations = array_values(array_filter($reservations, static fn (array $reservation): bool => $reservation['status'] === 'ready'));
+$studentOrderNotificationsQuery = db()->prepare(
+    "SELECT n.id, n.status, n.created_at, r.reservation_code,
+            GROUP_CONCAT(CONCAT(ri.product_name, ' x ', ri.quantity) ORDER BY ri.id SEPARATOR ', ') AS items
+     FROM student_order_notifications n
+     JOIN reservations r ON r.id = n.reservation_id
+     LEFT JOIN reservation_items ri ON ri.reservation_id = r.id
+     WHERE n.student_id = :student_id AND n.read_at IS NULL
+     GROUP BY n.id ORDER BY n.created_at DESC LIMIT 20"
+);
+$studentOrderNotificationsQuery->execute(['student_id' => (int) $user['id']]);
+$studentOrderNotifications = $studentOrderNotificationsQuery->fetchAll();
+$orderStatusLabels = ['processing' => 'Processing', 'ready' => 'Ready to claim', 'claimed' => 'Claimed'];
 
 $announcements = [];
 $newProducts = [];
@@ -458,11 +476,12 @@ if ($view === 'voucher' && isset($_GET['code'])) {
 <button class="menu-toggle" type="button" data-menu><i class="bx bx-menu"></i></button>
 <div class="app-shell">
 <aside class="sidebar" data-sidebar><a class="side-brand" href="student"><span class="mini-seal"><img class="site-logo" src="assets/images/cscqc-estore-logo.png" alt=""></span><span>CSCQC<small>E-STORE</small></span></a>
-    <nav class="side-nav"><a class="<?= $view === 'home' ? 'active' : '' ?>" href="student"><span><i class="bx bx-home-alt"></i></span> Home</a><p>STORE</p><a class="<?= $view === 'shop' ? 'active' : '' ?>" href="student?view=shop"><span><i class="bx bx-store"></i></span> Products</a><a class="<?= in_array($view, ['cart','checkout'], true) ? 'active' : '' ?>" href="student?view=cart"><span><i class="bx bx-cart"></i></span> Cart <b class="cart-badge"><?= $cartCount ?></b></a><p>ACCOUNT</p><a class="<?= $view === 'history' ? 'active' : '' ?>" href="student?view=history"><span><i class="bx bx-receipt"></i></span> My Products<?php if ($readyReservations): ?><b class="ready-count-badge"><?= count($readyReservations) ?></b><?php endif; ?></a></nav>
+    <nav class="side-nav"><a class="<?= $view === 'home' ? 'active' : '' ?>" href="student"><span><i class="bx bx-home-alt"></i></span> Home</a><p>STORE</p><a class="<?= $view === 'shop' ? 'active' : '' ?>" href="student?view=shop"><span><i class="bx bx-store"></i></span> Products</a><a class="<?= in_array($view, ['cart','checkout'], true) ? 'active' : '' ?>" href="student?view=cart"><span><i class="bx bx-cart"></i></span> Cart <b class="cart-badge"><?= $cartCount ?></b></a><p>ACCOUNT</p><a class="<?= $view === 'history' ? 'active' : '' ?>" href="student?view=history"><span><i class="bx bx-receipt"></i></span> My Products<?php if ($studentOrderNotifications): ?><b class="ready-count-badge"><?= count($studentOrderNotifications) ?></b><?php endif; ?></a></nav>
   </aside>
   <main class="app-main">
     <header class="topbar"><div class="student-page-title"><span class="breadcrumb">STUDENT / <?= h(strtoupper($view)) ?></span><?php if ($view === 'home'): ?><h1>Hi, <?= h($fullName) ?></h1><?php endif; ?></div><div class="student-account-actions"><div class="student-identity"><span><?= h($studentInitials) ?></span><div><strong><?= h($fullName) ?></strong><small><?= h($studentLevel) ?> student</small></div></div><form method="post" class="topbar-logout no-print" data-logout-form><?= csrf_field() ?><input type="hidden" name="action" value="logout"><button type="submit"><i class="bx bx-log-out"></i><span>Log out</span></button></form></div></header>
     <?php if ($flash): ?><div class="portal-alert success"><?= h($flash['message']) ?></div><?php endif; ?><?php if ($errors): ?><div class="portal-alert error"><?php foreach ($errors as $error): ?><p><?= h($error) ?></p><?php endforeach; ?></div><?php endif; ?>
+    <?php if ($studentOrderNotifications): ?><section class="order-status-notifications" aria-live="polite"><header><div><span class="overline">ORDER UPDATES</span><h2>Notifications</h2></div><form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="read_order_notifications"><button type="submit" class="notification-read-button">Mark all read</button></form></header><?php foreach ($studentOrderNotifications as $notification): ?><article><span class="order-notification-icon"><i class="bx <?= $notification['status'] === 'claimed' ? 'bx-check-circle' : 'bx-package' ?>"></i></span><div><strong>Your order is <?= h(strtolower($orderStatusLabels[$notification['status']] ?? $notification['status'])) ?>.</strong><p><b><?= h($notification['reservation_code']) ?></b> — <?= h($notification['items'] ?: 'Order updated') ?></p><a href="student?view=voucher&amp;code=<?= urlencode($notification['reservation_code']) ?>">View order</a></div><time><?= h(date('M d, Y g:i A', strtotime($notification['created_at']))) ?></time></article><?php endforeach; ?></section><?php endif; ?>
     <?php if ($readyReservations): ?><section class="ready-order-notice" aria-live="polite"><span class="ready-order-notice-icon"><i class="bx bx-bell"></i></span><div><strong>Your order is ready to claim!</strong><?php foreach ($readyReservations as $readyOrder): ?><article class="ready-order-item"><p><b><?= h($readyOrder['reservation_code']) ?></b> — <?= h($readyOrder['items'] ?: 'Your reserved items') ?></p><details><summary>View details</summary><div><span>School year: <?= h($schoolYearDisplay((string)($readyOrder['school_year'] ?? 'Not set'))) ?></span><span>Claiming date: <?= h(date('M d, Y', strtotime($readyOrder['preferred_claim_date']))) ?></span><span>Total: &#8369;<?= number_format((float)$readyOrder['total_amount'], 2) ?></span><a href="student?view=voucher&amp;code=<?= urlencode($readyOrder['reservation_code']) ?>">Open full voucher</a></div></details></article><?php endforeach; ?></div></section><?php endif; ?>
 
     <?php if ($view === 'home'): ?>

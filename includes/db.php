@@ -212,6 +212,28 @@ function ensure_admin_reservation_reads(): void
     $ready = true;
 }
 
+function ensure_student_order_notifications(): void
+{
+    static $ready = false;
+    if ($ready) return;
+    db()->exec(
+        "CREATE TABLE IF NOT EXISTS student_order_notifications (
+            id bigint unsigned NOT NULL AUTO_INCREMENT,
+            student_id int unsigned NOT NULL,
+            reservation_id bigint unsigned NOT NULL,
+            status enum('processing','ready','claimed') NOT NULL,
+            created_at timestamp NOT NULL DEFAULT current_timestamp(),
+            read_at timestamp NULL DEFAULT NULL,
+            PRIMARY KEY (id),
+            KEY idx_student_order_notifications_unread (student_id, read_at, created_at),
+            KEY idx_student_order_notifications_reservation (reservation_id),
+            CONSTRAINT fk_student_order_notifications_user FOREIGN KEY (student_id) REFERENCES users(id) ON UPDATE CASCADE ON DELETE CASCADE,
+            CONSTRAINT fk_student_order_notifications_reservation FOREIGN KEY (reservation_id) REFERENCES reservations(id) ON UPDATE CASCADE ON DELETE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+    );
+    $ready = true;
+}
+
 function ensure_student_catalog_choices(): void
 {
     static $ready = false;

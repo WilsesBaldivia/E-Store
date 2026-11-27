@@ -1,4 +1,29 @@
 document.addEventListener('DOMContentLoaded', () => {
+  if (document.body.hasAttribute('data-protected-page')) {
+    const csrfToken = document.querySelector('input[name="csrf_token"]')?.value || '';
+    let lastHeartbeat = 0;
+    const recordStaffActivity = () => {
+      if (!csrfToken || document.visibilityState === 'hidden' || Date.now() - lastHeartbeat < 60_000) return;
+      lastHeartbeat = Date.now();
+      fetch('session-heartbeat.php', {
+        method: 'POST',
+        credentials: 'same-origin',
+        cache: 'no-store',
+        keepalive: true,
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ csrf_token: csrfToken }),
+      }).then((response) => {
+        if (response.status === 401 || response.status === 403) {
+          window.location.assign(document.body.dataset.loginUrl || 'staff-login');
+        }
+      }).catch(() => {});
+    };
+    ['pointerdown', 'keydown', 'touchstart', 'input', 'change'].forEach((eventName) => {
+      document.addEventListener(eventName, recordStaffActivity, { capture: true, passive: true });
+    });
+    window.addEventListener('scroll', recordStaffActivity, { passive: true });
+  }
+
   const protectedAdminBrand = document.querySelector('body[data-protected-page] .admin-brand');
   if (protectedAdminBrand) {
     protectedAdminBrand.removeAttribute('href');
@@ -138,9 +163,49 @@ document.addEventListener('DOMContentLoaded', () => {
 
   const reservationsPanel = document.querySelector('.reservations-panel');
   const reservationRows = [...document.querySelectorAll('.reservations-table tbody tr')];
-  if (reservationsPanel && reservationRows.length) {
+  const hasReservationRows = reservationRows.some((row) => row.querySelector('.reservation-action'));
+  if (reservationsPanel && hasReservationRows) {
+    const studentHeader = [...reservationsPanel.querySelectorAll('.reservations-table thead th')]
+      .find((cell) => cell.textContent.trim().toLowerCase() === 'student');
+    if (studentHeader) {
+      const productsHeader = document.createElement('th');
+      productsHeader.textContent = 'Products';
+      studentHeader.insertAdjacentElement('afterend', productsHeader);
+    }
     reservationRows.forEach((row, index) => {
       row.dataset.originalOrder = String(index);
+      if (row.querySelector('.reservation-action')) {
+        const productsCell = document.createElement('td');
+        productsCell.dataset.label = 'Products';
+        const productList = document.createElement('div');
+        productList.className = 'admin-order-items';
+        let orderedItems = [];
+        try { orderedItems = JSON.parse(row.dataset.items || '[]'); } catch (error) { orderedItems = []; }
+        orderedItems.forEach((item) => {
+          const itemLine = document.createElement('div');
+          itemLine.className = 'admin-order-item-line';
+          if (item.image_path) {
+            const image = document.createElement('img');
+            image.className = 'admin-order-item-image';
+            image.src = item.image_path;
+            image.alt = item.product_name || 'Ordered product';
+            image.loading = 'lazy';
+            image.addEventListener('error', () => image.remove(), { once: true });
+            itemLine.append(image);
+          }
+          const itemText = document.createElement('span');
+          const itemName = document.createElement('strong');
+          itemName.textContent = item.product_name || 'Product';
+          const itemMeta = document.createElement('small');
+          itemMeta.textContent = [item.variant_name, `Qty ${item.quantity}`].filter(Boolean).join(' · ');
+          itemText.append(itemName, itemMeta);
+          itemLine.append(itemText);
+          productList.append(itemLine);
+        });
+        productsCell.append(productList);
+        const studentCell = row.querySelector('[data-label="Student"]');
+        studentCell?.insertAdjacentElement('afterend', productsCell);
+      }
       const voucherCell = row.querySelector('[data-label="Voucher"]');
       const orderId = row.querySelector('.reservation-action [name="id"]')?.value;
       const voucherCode = voucherCell?.textContent.trim() || '';
@@ -191,6 +256,20 @@ document.addEventListener('DOMContentLoaded', () => {
           reservationForm?.requestSubmit();
         });
         reservationForm?.append(cancelButton);
+      }
+      if (select && currentStatus === 'ready') {
+        const claimedButton = document.createElement('button');
+        claimedButton.type = 'button';
+        claimedButton.className = 'reservation-claim-button';
+        claimedButton.innerHTML = '<i class="bx bx-check-circle"></i> Mark as claimed';
+        claimedButton.addEventListener('click', () => {
+          if (!window.confirm('Confirm that this order has been claimed by the student?')) return;
+          const claimCode = reservationForm?.querySelector('[name="claim_confirmation_code"]');
+          if (claimCode) claimCode.value = voucherCode;
+          select.value = 'claimed';
+          reservationForm?.requestSubmit();
+        });
+        reservationForm?.append(claimedButton);
       }
       if (!terminal) return;
       if (select) select.disabled = true;

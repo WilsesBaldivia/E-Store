@@ -1,4 +1,29 @@
 document.addEventListener('DOMContentLoaded', () => {
+  if (document.body.hasAttribute('data-protected-page')) {
+    const csrfToken = document.querySelector('input[name="csrf_token"]')?.value || '';
+    let lastHeartbeat = 0;
+    const recordStudentActivity = () => {
+      if (!csrfToken || document.visibilityState === 'hidden' || Date.now() - lastHeartbeat < 60_000) return;
+      lastHeartbeat = Date.now();
+      fetch('session-heartbeat.php', {
+        method: 'POST',
+        credentials: 'same-origin',
+        cache: 'no-store',
+        keepalive: true,
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ csrf_token: csrfToken }),
+      }).then((response) => {
+        if (response.status === 401 || response.status === 403) {
+          window.location.assign(document.body.dataset.loginUrl || 'login');
+        }
+      }).catch(() => {});
+    };
+    ['pointerdown', 'keydown', 'touchstart', 'input', 'change'].forEach((eventName) => {
+      document.addEventListener(eventName, recordStudentActivity, { capture: true, passive: true });
+    });
+    window.addEventListener('scroll', recordStudentActivity, { passive: true });
+  }
+
   document.querySelectorAll('input[name="first_name"], input[name="last_name"]').forEach((field) => {
     field.setAttribute('autocapitalize', 'words');
     field.addEventListener('blur', () => {

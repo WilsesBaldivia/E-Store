@@ -11,6 +11,7 @@ $staff = require_staff();
 ensure_user_activity_tracking();
 ensure_school_year_tracking();
 ensure_admin_reservation_reads();
+ensure_student_order_notifications();
 $schoolYearDisplay = static fn (string $label): string => 'School Year ' . str_replace('-', "\u{2013}", $label);
 $view = (string) ($_GET['view'] ?? 'dashboard');
 $view = in_array($view, ['dashboard','reservations','inventory','products','users','reports'], true) ? $view : 'dashboard';
@@ -59,7 +60,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $pdo = db();
                 $pdo->beginTransaction();
                 $reservationId = (int) ($_POST['id'] ?? 0);
-                $reservationQuery = $pdo->prepare('SELECT id, reservation_code, status FROM reservations WHERE id = :id FOR UPDATE');
+                $reservationQuery = $pdo->prepare('SELECT id, user_id, reservation_code, status FROM reservations WHERE id = :id FOR UPDATE');
                 $reservationQuery->execute(['id' => $reservationId]);
                 $reservation = $reservationQuery->fetch();
                 if (!$reservation) {
@@ -176,6 +177,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         'cancel_status_at' => $status,
                         'id' => $reservationId,
                     ]);
+                    if (in_array($status, ['processing', 'ready', 'claimed'], true)) {
+                        $notificationInsert = $pdo->prepare('INSERT INTO student_order_notifications (student_id, reservation_id, status) VALUES (:student_id, :reservation_id, :status)');
+                        $notificationInsert->execute([
+                            'student_id' => (int) $reservation['user_id'],
+                            'reservation_id' => $reservationId,
+                            'status' => $status,
+                        ]);
+                    }
                 }
                 $pdo->commit();
         } elseif ($action === 'category' && is_admin()) {
