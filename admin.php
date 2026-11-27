@@ -10,8 +10,17 @@ if (basename($requestedPath) === 'admin.php') {
 $staff = require_staff();
 ensure_user_activity_tracking();
 ensure_school_year_tracking();
+ensure_admin_reservation_reads();
+$schoolYearDisplay = static fn (string $label): string => 'School Year ' . str_replace('-', "\u{2013}", $label);
 $view = (string) ($_GET['view'] ?? 'dashboard');
 $view = in_array($view, ['dashboard','reservations','inventory','products','users','reports'], true) ? $view : 'dashboard';
+$selectedOrderId = max(0, (int) ($_GET['order'] ?? 0));
+$requestedOrderCode = trim((string) ($_GET['code'] ?? ''));
+if ($view === 'reservations' && $selectedOrderId < 1 && $requestedOrderCode !== '') {
+    $orderIdQuery = db()->prepare('SELECT id FROM reservations WHERE reservation_code = :code LIMIT 1');
+    $orderIdQuery->execute(['code' => $requestedOrderCode]);
+    $selectedOrderId = (int) $orderIdQuery->fetchColumn();
+}
 if ($view === 'products') ensure_product_media_table();
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -73,8 +82,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if ($status === 'claimed' && !hash_equals(strtoupper((string) $reservation['reservation_code']), strtoupper(trim((string) ($_POST['claim_confirmation_code'] ?? ''))))) {
                     throw new RuntimeException('Search the complete voucher code and confirm the merchandise before marking this order claimed.');
                 }
-                if (in_array($currentStatus, ['claimed', 'cancelled'], true) && $currentStatus !== $status) {
-                    throw new RuntimeException('Completed and cancelled reservations are locked.');
+                $allowedTransitions = [
+                    'pending' => ['pending', 'processing', 'ready', 'claimed', 'cancelled'],
+                    'processing' => ['processing', 'ready', 'claimed', 'cancelled'],
+                    'ready' => ['ready', 'claimed'],
+                    'claimed' => ['claimed'],
+                    'cancelled' => ['cancelled'],
+                ];
+                if (!in_array($status, $allowedTransitions[$currentStatus] ?? [], true)) {
+                    throw new RuntimeException('That reservation status change is not allowed. Ready orders cannot be cancelled or moved back to an earlier status.');
                 }
                 if ($currentStatus !== $status) {
                     $reservedStatuses = ['pending', 'processing', 'ready'];
@@ -254,6 +270,10 @@ $metrics=[
 }
 if (in_array($view, ['dashboard', 'reservations'], true)) {
 $reservations=db()->query("SELECT r.*, sy.label school_year, CONCAT(u.first_name,' ',u.last_name) student_name,u.student_id FROM reservations r JOIN users u ON u.id=r.user_id LEFT JOIN school_years sy ON sy.id=r.school_year_id ORDER BY r.created_at DESC" . ($view === 'dashboard' ? ' LIMIT 100' : ''))->fetchAll();
+foreach ($reservations as &$reservationLabelRow) {
+    if (!empty($reservationLabelRow['school_year'])) $reservationLabelRow['school_year'] = $schoolYearDisplay((string) $reservationLabelRow['school_year']);
+}
+unset($reservationLabelRow);
 if ($view === 'reservations' && $reservations) {
     $reservationIds = array_map(static fn(array $row): int => (int) $row['id'], $reservations);
     $idSlots = implode(',', array_fill(0, count($reservationIds), '?'));
@@ -262,6 +282,22 @@ if ($view === 'reservations' && $reservations) {
     foreach ($itemQuery->fetchAll() as $item) $reservationItemsById[(int)$item['reservation_id']][] = $item;
 }
 }
+$selectedOrder = null;
+if ($view === 'reservations' && $selectedOrderId > 0) {
+    foreach ($reservations as $reservationRow) {
+        if ((int) $reservationRow['id'] === $selectedOrderId) { $selectedOrder = $reservationRow; break; }
+    }
+    if ($selectedOrder) {
+        $markOrderRead = db()->prepare('INSERT IGNORE INTO admin_reservation_reads (admin_user_id, reservation_id) VALUES (:admin_id, :reservation_id)');
+        $markOrderRead->execute(['admin_id' => (int) $staff['id'], 'reservation_id' => $selectedOrderId]);
+    }
+}
+$unreadOrderQuery = db()->prepare(
+    'SELECT COUNT(*) FROM reservations r
+     WHERE NOT EXISTS (SELECT 1 FROM admin_reservation_reads ar WHERE ar.admin_user_id = :admin_id AND ar.reservation_id = r.id)'
+);
+$unreadOrderQuery->execute(['admin_id' => (int) $staff['id']]);
+$unreadOrderCount = (int) $unreadOrderQuery->fetchColumn();
 if (in_array($view, ['dashboard', 'inventory'], true)) {
 $inventory=db()->query("SELECT pv.id variant_id,p.name,p.sku,pv.size,p.base_price,i.stock_quantity,i.reserved_quantity,i.reorder_level,c.name category
                         FROM inventory i
@@ -311,8 +347,8 @@ if ($view === 'products') {
     $products=db()->query('SELECT p.id,p.category_id,p.sku,p.name,p.academic_level,p.base_price,p.created_at,p.is_active,c.name category FROM products p JOIN categories c ON c.id=p.category_id ORDER BY c.name,p.created_at DESC,p.name')->fetchAll();
 }
 $activeSchoolYear = $view === 'dashboard' || $view === 'reservations'
-    ? (string) (db()->query('SELECT label FROM school_years WHERE is_active=1 ORDER BY start_date DESC LIMIT 1')->fetchColumn() ?: '')
-    : '';
+    ? $schoolYearDisplay((string) (db()->query('SELECT label FROM school_years WHERE is_active=1 ORDER BY start_date DESC LIMIT 1')->fetchColumn() ?: 'Not set'))
+    : 'School Year not set';
 $reportFrom = (string) ($_GET['from'] ?? date('Y-m-01'));
 $reportTo = (string) ($_GET['to'] ?? date('Y-m-d'));
 if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $reportFrom) || !strtotime($reportFrom)) $reportFrom = date('Y-m-01');
@@ -382,6 +418,9 @@ $viewDescriptions = [
 $viewTitle = ucwords(str_replace('_', ' ', $view));
 $staffInitials = strtoupper(substr((string) $staff['first_name'], 0, 1) . substr((string) $staff['last_name'], 0, 1));
 $productDirectoryHtml = '';
+$unreadOrderBadgeHtml = $unreadOrderCount > 0
+    ? '<span class="admin-unread-badge" aria-label="' . $unreadOrderCount . ' unread orders">' . $unreadOrderCount . '</span>'
+    : '';
 if ($view === 'products') {
     ob_start();
     ?>
@@ -389,8 +428,10 @@ if ($view === 'products') {
     <?php
     $productDirectoryHtml = (string) ob_get_clean();
 }
-$cleanAdminLinks = static function (string $html) use ($view, $productDirectoryHtml): string {
+$cleanAdminLinks = static function (string $html) use ($view, $productDirectoryHtml, $unreadOrderBadgeHtml): string {
     $html = str_replace(['href="admin.php', 'href="index.php"'], ['href="manage', 'href="./"'], $html);
+    $html = str_replace('<b>Reservations</b>', '<b>Orders</b>' . $unreadOrderBadgeHtml, $html);
+    $html = str_replace('<strong>Reservations</strong>', '<strong>Orders</strong>' . $unreadOrderBadgeHtml, $html);
     if ($view === 'products') $html = str_replace('<footer class="admin-footer">', $productDirectoryHtml . '<footer class="admin-footer">', $html);
     return $html;
 };

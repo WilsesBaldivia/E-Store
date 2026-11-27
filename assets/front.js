@@ -20,6 +20,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const shopTabs = document.querySelector('[data-shop-tabs]');
   if (shopTabs) {
     const cards = [...document.querySelectorAll('[data-catalog-group]')];
+    const levelSections = [...document.querySelectorAll('[data-catalog-level-section]')];
     shopTabs.addEventListener('click', (event) => {
       const tab = event.target.closest('[data-shop-category]');
       if (!tab) return;
@@ -31,6 +32,9 @@ document.addEventListener('DOMContentLoaded', () => {
       });
       cards.forEach((card) => {
         card.hidden = selectedCategory !== 'all' && card.dataset.catalogCategory !== selectedCategory;
+      });
+      levelSections.forEach((section) => {
+        section.hidden = !section.querySelector('[data-catalog-group]:not([hidden])');
       });
     });
   }

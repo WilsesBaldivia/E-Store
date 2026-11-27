@@ -199,6 +199,20 @@ CREATE TABLE IF NOT EXISTS `reservations` (
     ON UPDATE CASCADE ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS `admin_reservation_reads` (
+  `admin_user_id` int unsigned NOT NULL,
+  `reservation_id` bigint unsigned NOT NULL,
+  `read_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`admin_user_id`,`reservation_id`),
+  KEY `idx_admin_reservation_reads_reservation` (`reservation_id`),
+  CONSTRAINT `fk_admin_reads_user`
+    FOREIGN KEY (`admin_user_id`) REFERENCES `users` (`id`)
+    ON UPDATE CASCADE ON DELETE CASCADE,
+  CONSTRAINT `fk_admin_reads_reservation`
+    FOREIGN KEY (`reservation_id`) REFERENCES `reservations` (`id`)
+    ON UPDATE CASCADE ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS `reservation_items` (
   `id` bigint unsigned NOT NULL AUTO_INCREMENT,
   `reservation_id` bigint unsigned NOT NULL,

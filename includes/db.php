@@ -184,6 +184,34 @@ function ensure_school_year_tracking(): void
     $ready = true;
 }
 
+function ensure_admin_reservation_reads(): void
+{
+    static $ready = false;
+    if ($ready) return;
+    $pdo = db();
+    $tableExists = $pdo->prepare("SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'admin_reservation_reads'");
+    $tableExists->execute();
+    $isNewTable = !$tableExists->fetchColumn();
+    $pdo->exec(
+        "CREATE TABLE IF NOT EXISTS admin_reservation_reads (
+            admin_user_id int unsigned NOT NULL,
+            reservation_id bigint unsigned NOT NULL,
+            read_at timestamp NOT NULL DEFAULT current_timestamp(),
+            PRIMARY KEY (admin_user_id, reservation_id),
+            KEY idx_admin_reservation_reads_reservation (reservation_id),
+            CONSTRAINT fk_admin_reads_user FOREIGN KEY (admin_user_id) REFERENCES users(id) ON UPDATE CASCADE ON DELETE CASCADE,
+            CONSTRAINT fk_admin_reads_reservation FOREIGN KEY (reservation_id) REFERENCES reservations(id) ON UPDATE CASCADE ON DELETE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+    );
+    if ($isNewTable) {
+        $pdo->exec(
+            "INSERT IGNORE INTO admin_reservation_reads (admin_user_id, reservation_id)
+             SELECT u.id, r.id FROM users u CROSS JOIN reservations r WHERE u.role IN ('admin','staff')"
+        );
+    }
+    $ready = true;
+}
+
 function ensure_student_catalog_choices(): void
 {
     static $ready = false;

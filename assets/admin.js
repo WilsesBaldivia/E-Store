@@ -123,11 +123,36 @@ document.addEventListener('DOMContentLoaded', () => {
   const sidebar = document.querySelector('[data-sidebar]');
   button?.addEventListener('click', () => sidebar?.classList.toggle('open'));
 
+  document.querySelectorAll('.dashboard-recent tbody tr').forEach((row) => {
+    const voucherCell = row.querySelector('td');
+    const voucherCode = voucherCell?.textContent.trim() || '';
+    if (!voucherCell || !voucherCode || voucherCell.querySelector('a')) return;
+    const orderLink = document.createElement('a');
+    orderLink.href = `manage?view=reservations&code=${encodeURIComponent(voucherCode)}#reservation-detail`;
+    orderLink.setAttribute('aria-label', `Open order ${voucherCode}`);
+    const voucherLabel = document.createElement('strong');
+    voucherLabel.textContent = voucherCode;
+    orderLink.append(voucherLabel);
+    voucherCell.replaceChildren(orderLink);
+  });
+
   const reservationsPanel = document.querySelector('.reservations-panel');
   const reservationRows = [...document.querySelectorAll('.reservations-table tbody tr')];
   if (reservationsPanel && reservationRows.length) {
     reservationRows.forEach((row, index) => {
       row.dataset.originalOrder = String(index);
+      const voucherCell = row.querySelector('[data-label="Voucher"]');
+      const orderId = row.querySelector('.reservation-action [name="id"]')?.value;
+      const voucherCode = voucherCell?.textContent.trim() || '';
+      if (voucherCell && orderId && voucherCode && !voucherCell.querySelector('a')) {
+        const orderLink = document.createElement('a');
+        orderLink.href = `manage?view=reservations&order=${encodeURIComponent(orderId)}#reservation-detail`;
+        orderLink.setAttribute('aria-label', `Open order ${voucherCode}`);
+        const voucherLabel = document.createElement('strong');
+        voucherLabel.textContent = voucherCode;
+        orderLink.append(voucherLabel);
+        voucherCell.replaceChildren(orderLink);
+      }
       const terminal = row.querySelector('.badge.cancelled, .badge.claimed');
       const select = row.querySelector('.reservation-action select');
       const save = row.querySelector('.reservation-action button');
@@ -139,6 +164,20 @@ document.addEventListener('DOMContentLoaded', () => {
       claimCodeField.type = 'hidden';
       claimCodeField.name = 'claim_confirmation_code';
       reservationForm?.append(claimCodeField);
+      const currentStatus = terminal?.classList.contains('ready')
+        ? 'ready'
+        : (row.querySelector('.badge')?.textContent.trim().toLowerCase() || 'pending');
+      if (select) {
+        const optionFor = (value) => [...select.options].find((option) => option.value === value);
+        const pendingOption = optionFor('pending');
+        const processingOption = optionFor('processing');
+        const cancelledOption = optionFor('cancelled');
+        if (['processing', 'ready'].includes(currentStatus) && pendingOption) pendingOption.disabled = true;
+        if (currentStatus === 'ready') {
+          if (processingOption) processingOption.disabled = true;
+          if (cancelledOption) cancelledOption.disabled = true;
+        }
+      }
       const updateCancelFields = () => {
         const cancelling = select?.value === 'cancelled' && !terminal;
         if (cancelFields) cancelFields.hidden = !cancelling;
@@ -183,6 +222,7 @@ document.addEventListener('DOMContentLoaded', () => {
     counter?.replaceWith(statusTabs);
     const lookup = document.createElement('section');
     lookup.className = 'reservation-lookup';
+    lookup.id = 'reservation-detail';
     lookup.hidden = true;
     reservationsPanel.querySelector('.table-wrap')?.insertAdjacentElement('beforebegin', lookup);
     const empty = document.createElement('p');
@@ -295,6 +335,20 @@ document.addEventListener('DOMContentLoaded', () => {
     search.addEventListener('input', applyReservations);
     status.addEventListener('change', applyReservations);
     sort.addEventListener('change', applyReservations);
+    const currentParams = new URLSearchParams(window.location.search);
+    const requestedOrderId = currentParams.get('order');
+    const requestedOrderCode = currentParams.get('code')?.toLowerCase();
+    if (requestedOrderId || requestedOrderCode) {
+      const requestedOrder = reservationRows.find((row) =>
+        (requestedOrderId && row.querySelector('.reservation-action [name="id"]')?.value === requestedOrderId)
+        || (requestedOrderCode && cellText(row, 'Voucher').toLowerCase() === requestedOrderCode)
+      );
+      if (requestedOrder) {
+        search.value = cellText(requestedOrder, 'Voucher');
+        applyReservations();
+        lookup.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    }
   }
 
   const productTabs = document.querySelector('[data-product-admin-tabs]');
