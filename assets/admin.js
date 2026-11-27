@@ -261,20 +261,6 @@ document.addEventListener('DOMContentLoaded', () => {
         });
         reservationForm?.append(cancelButton);
       }
-      if (select && currentStatus === 'ready') {
-        const claimedButton = document.createElement('button');
-        claimedButton.type = 'button';
-        claimedButton.className = 'reservation-claim-button';
-        claimedButton.innerHTML = '<i class="bx bx-check-circle"></i> Mark as claimed';
-        claimedButton.addEventListener('click', () => {
-          if (!window.confirm('Confirm that this order has been claimed by the student?')) return;
-          const claimCode = reservationForm?.querySelector('[name="claim_confirmation_code"]');
-          if (claimCode) claimCode.value = voucherCode;
-          select.value = 'claimed';
-          reservationForm?.requestSubmit();
-        });
-        reservationForm?.append(claimedButton);
-      }
       if (!terminal) return;
       if (select) select.disabled = true;
       if (save) {
