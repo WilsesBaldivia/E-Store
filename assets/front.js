@@ -367,6 +367,32 @@ document.addEventListener('DOMContentLoaded', () => {
     if (event.key === 'Escape' && removeModal && !removeModal.hidden) closeRemoveModal();
   });
 
+  const studentCancelModal = document.querySelector('[data-student-cancel-modal]');
+  const studentCancelForm = studentCancelModal?.querySelector('[data-student-cancel-form]');
+  const cancelReservationId = studentCancelForm?.querySelector('[name="reservation_id"]');
+  const cancelReservationCode = studentCancelModal?.querySelector('[data-cancel-code]');
+  const closeStudentCancel = () => {
+    if (!studentCancelModal) return;
+    studentCancelModal.hidden = true;
+  };
+  document.querySelectorAll('[data-cancel-open]').forEach((button) => {
+    button.addEventListener('click', () => {
+      if (!studentCancelModal || !studentCancelForm || !cancelReservationId) return;
+      studentCancelForm.reset();
+      cancelReservationId.value = button.dataset.reservationId || '';
+      if (cancelReservationCode) cancelReservationCode.textContent = `Voucher ${button.dataset.reservationCode || ''}`;
+      studentCancelModal.hidden = false;
+      studentCancelModal.querySelector('textarea')?.focus();
+    });
+  });
+  studentCancelModal?.querySelector('[data-cancel-close]')?.addEventListener('click', closeStudentCancel);
+  studentCancelModal?.addEventListener('click', (event) => {
+    if (event.target === studentCancelModal) closeStudentCancel();
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && studentCancelModal && !studentCancelModal.hidden) closeStudentCancel();
+  });
+
   const logoutForm = document.querySelector('[data-logout-form]');
   const logoutModal = document.querySelector('[data-logout-modal]');
   const cancelLogout = logoutModal?.querySelector('[data-logout-cancel]');

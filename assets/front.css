@@ -334,9 +334,13 @@ body.zoom-open{overflow:hidden}
 @media(max-width:1250px){.catalog-level-section .catalog-groups{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:920px){.catalog-level-section .catalog-groups{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:620px){.catalog-level-section .catalog-groups{grid-template-columns:1fr}.catalog-level-section{margin:21px 0 28px}}
-/* Student cancellation confirmation */
-.student-cancel-form{display:grid;gap:8px;min-width:190px;padding:10px;border:1px solid #ecd1cd;border-radius:11px;background:#fff8f7}
-.student-cancel-form label{display:grid;gap:5px;color:#7b4a43;font-size:11px;font-weight:700}
-.student-cancel-form textarea,.student-cancel-form input{width:100%;min-height:38px;padding:8px 10px;border:1px solid #e4c7c3;border-radius:8px;background:#fff;font:12px inherit}
-.student-cancel-form textarea{resize:vertical}
-.student-cancel-form button{justify-self:start}
+/* Keep the order table compact; cancellation details live in a confirmation dialog. */
+.student-cancel-open{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:38px;padding:8px 12px;border:1px solid #eccac5;border-radius:9px;background:#fff7f6;color:#a14138;font:700 12px 'Manrope','DM Sans',sans-serif;white-space:nowrap;cursor:pointer}
+.student-cancel-open:hover{background:#fce9e6;border-color:#dfa9a2}
+.student-cancel-card{text-align:left}
+.student-cancel-card .cart-confirm-icon{margin-left:0}
+.student-cancel-card form{display:grid;gap:13px;margin-top:16px}
+.student-cancel-card label{display:grid;gap:6px;color:#7b4a43;font-size:12px;font-weight:700}
+.student-cancel-card textarea,.student-cancel-card input{width:100%;min-height:42px;padding:10px 12px;border:1px solid #e4c7c3;border-radius:9px;background:#fff;color:#173b30;font:13px 'DM Sans',sans-serif}
+.student-cancel-card textarea{resize:vertical}
+.student-cancel-card .cart-confirm-actions{margin-top:5px}
