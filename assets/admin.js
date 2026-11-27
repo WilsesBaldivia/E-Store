@@ -227,7 +227,11 @@ document.addEventListener('DOMContentLoaded', () => {
       const claimCodeField = document.createElement('input');
       claimCodeField.type = 'hidden';
       claimCodeField.name = 'claim_confirmation_code';
+      claimCodeField.value = voucherCode.replace(/\s+/g, '').toUpperCase();
       reservationForm?.append(claimCodeField);
+      reservationForm?.addEventListener('submit', () => {
+        if (select?.value === 'claimed') claimCodeField.value = voucherCode.replace(/\s+/g, '').toUpperCase();
+      });
       const currentStatus = terminal?.classList.contains('ready')
         ? 'ready'
         : (row.querySelector('.badge')?.textContent.trim().toLowerCase() || 'pending');
