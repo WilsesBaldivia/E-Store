@@ -157,9 +157,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const select = row.querySelector('.reservation-action select');
       const save = row.querySelector('.reservation-action button');
       const cancelFields = row.querySelector('[data-cancel-fields]');
-      const reasonField = cancelFields?.querySelector('[name="cancellation_reason"]');
-      const passwordField = cancelFields?.querySelector('[name="confirm_password"]');
-      passwordField?.closest('label')?.remove();
+      cancelFields?.remove();
       const reservationForm = row.querySelector('.reservation-action');
       const claimCodeField = document.createElement('input');
       claimCodeField.type = 'hidden';
@@ -179,13 +177,21 @@ document.addEventListener('DOMContentLoaded', () => {
           if (cancelledOption) cancelledOption.disabled = true;
         }
       }
-      const updateCancelFields = () => {
-        const cancelling = select?.value === 'cancelled' && !terminal;
-        if (cancelFields) cancelFields.hidden = !cancelling;
-        if (reasonField) reasonField.required = Boolean(cancelling);
-      };
-      select?.addEventListener('change', updateCancelFields);
-      updateCancelFields();
+      if (select && !terminal && currentStatus !== 'ready') {
+        const cancelledOption = [...select.options].find((option) => option.value === 'cancelled');
+        cancelledOption?.remove();
+        const cancelButton = document.createElement('button');
+        cancelButton.type = 'button';
+        cancelButton.className = 'reservation-cancel-button';
+        cancelButton.innerHTML = '<i class="bx bx-x-circle"></i> Cancel order';
+        cancelButton.addEventListener('click', () => {
+          if (!window.confirm('Cancel this reservation?')) return;
+          select.add(new Option('cancelled', 'cancelled'));
+          select.value = 'cancelled';
+          reservationForm?.requestSubmit();
+        });
+        reservationForm?.append(cancelButton);
+      }
       if (!terminal) return;
       if (select) select.disabled = true;
       if (save) {

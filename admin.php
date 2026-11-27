@@ -55,13 +55,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if (!in_array($status, ['pending','processing','ready','claimed','cancelled'], true)) {
                 throw new RuntimeException('Select a valid reservation status.');
             }
-            $cancellationReason = trim((string) ($_POST['cancellation_reason'] ?? ''));
-            if ($status === 'cancelled') {
-                $reasonLength = preg_match_all('/./us', $cancellationReason, $reasonCharacters);
-                if ($reasonLength === false || $reasonLength < 3 || $reasonLength > 500) {
-                    throw new RuntimeException('Enter a cancellation reason (3 to 500 characters).');
-                }
-            }
+            $cancellationReason = '';
             $pdo = db();
                 $pdo->beginTransaction();
                 $reservationId = (int) ($_POST['id'] ?? 0);

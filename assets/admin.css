@@ -152,3 +152,5 @@ form:has(input[name="action"][value="product"]) input[name="name"],form:has(inpu
 }
 .admin-unread-badge{display:inline-grid;min-width:20px;height:20px;margin-left:8px;padding:0 6px;place-items:center;border-radius:999px;background:#d74c43;color:#fff;font-size:10px;font-weight:900;line-height:1;box-shadow:0 2px 7px #8f25253d}
 .reservations-table [data-label="Voucher"] a{color:inherit;text-decoration:none}.reservations-table [data-label="Voucher"] a:hover{text-decoration:underline;color:#08664b}
+.reservation-cancel-button{grid-column:1/-1!important;display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:40px;padding:9px 13px;border:1px solid #eccac5;border-radius:10px;background:#fff7f6;color:#a14138;font-weight:800;cursor:pointer}
+.reservation-cancel-button:hover{background:#fce9e6;border-color:#dfa9a2}
