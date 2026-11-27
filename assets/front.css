@@ -334,3 +334,9 @@ body.zoom-open{overflow:hidden}
 @media(max-width:1250px){.catalog-level-section .catalog-groups{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:920px){.catalog-level-section .catalog-groups{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:620px){.catalog-level-section .catalog-groups{grid-template-columns:1fr}.catalog-level-section{margin:21px 0 28px}}
+/* Student cancellation confirmation */
+.student-cancel-form{display:grid;gap:8px;min-width:190px;padding:10px;border:1px solid #ecd1cd;border-radius:11px;background:#fff8f7}
+.student-cancel-form label{display:grid;gap:5px;color:#7b4a43;font-size:11px;font-weight:700}
+.student-cancel-form textarea,.student-cancel-form input{width:100%;min-height:38px;padding:8px 10px;border:1px solid #e4c7c3;border-radius:8px;background:#fff;font:12px inherit}
+.student-cancel-form textarea{resize:vertical}
+.student-cancel-form button{justify-self:start}

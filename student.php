@@ -29,6 +29,52 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif ($action === 'logout') {
         logout_user();
         redirect('./');
+    } elseif ($action === 'cancel_reservation') {
+        $reservationId = filter_input(INPUT_POST, 'reservation_id', FILTER_VALIDATE_INT);
+        $reason = trim((string) ($_POST['cancellation_reason'] ?? ''));
+        $reasonLength = preg_match_all('/./us', $reason, $reasonCharacters);
+        if (!$reservationId) {
+            $errors[] = 'Select a valid reservation.';
+        } elseif ($reasonLength === false || $reasonLength < 3 || $reasonLength > 500) {
+            $errors[] = 'Enter a cancellation reason (3 to 500 characters).';
+        } else {
+            $passwordQuery = db()->prepare("SELECT password FROM users WHERE id = :id AND role = 'student' AND status = 'active'");
+            $passwordQuery->execute(['id' => (int) $user['id']]);
+            $storedPassword = (string) ($passwordQuery->fetchColumn() ?: '');
+            if ($storedPassword === '' || !password_verify((string) ($_POST['confirm_password'] ?? ''), $storedPassword)) {
+                $errors[] = 'Enter your current student password to confirm cancellation.';
+            } else {
+                $pdo = db();
+                try {
+                    $pdo->beginTransaction();
+                    $reservationQuery = $pdo->prepare('SELECT id, status FROM reservations WHERE id = :id AND user_id = :user_id FOR UPDATE');
+                    $reservationQuery->execute(['id' => $reservationId, 'user_id' => (int) $user['id']]);
+                    $reservation = $reservationQuery->fetch();
+                    if (!$reservation) throw new RuntimeException('Reservation not found.');
+                    if ($reservation['status'] !== 'pending') throw new RuntimeException('Only pending reservations can be cancelled by students. Please contact the store for help with an order already being processed.');
+
+                    $itemsQuery = $pdo->prepare('SELECT ri.variant_id, ri.quantity, i.stock_quantity, i.reserved_quantity FROM reservation_items ri JOIN inventory i ON i.variant_id = ri.variant_id WHERE ri.reservation_id = :id AND ri.variant_id IS NOT NULL FOR UPDATE');
+                    $itemsQuery->execute(['id' => $reservationId]);
+                    $inventoryUpdate = $pdo->prepare('UPDATE inventory SET reserved_quantity = reserved_quantity - :quantity WHERE variant_id = :variant_id AND reserved_quantity >= :quantity_check');
+                    $movement = $pdo->prepare("INSERT INTO inventory_movements (variant_id, reservation_id, performed_by, movement_type, quantity_change, quantity_after, notes) VALUES (:variant_id, :reservation_id, :performed_by, 'release', 0, :quantity_after, 'Student cancelled pending reservation')");
+                    foreach ($itemsQuery->fetchAll() as $item) {
+                        $quantity = (int) $item['quantity'];
+                        if ((int) $item['reserved_quantity'] < $quantity) throw new RuntimeException('Reserved inventory is out of sync for this order. Contact the store administrator.');
+                        $inventoryUpdate->execute(['quantity' => $quantity, 'quantity_check' => $quantity, 'variant_id' => (int) $item['variant_id']]);
+                        $movement->execute(['variant_id' => (int) $item['variant_id'], 'reservation_id' => $reservationId, 'performed_by' => (int) $user['id'], 'quantity_after' => (int) $item['stock_quantity']]);
+                    }
+                    $update = $pdo->prepare("UPDATE reservations SET status = 'cancelled', cancellation_reason = :reason, cancelled_by = :user_id, cancelled_at = NOW() WHERE id = :id AND user_id = :user_id AND status = 'pending'");
+                    $update->execute(['reason' => $reason, 'user_id' => (int) $user['id'], 'id' => $reservationId]);
+                    if ($update->rowCount() !== 1) throw new RuntimeException('This reservation could not be cancelled. Refresh and try again.');
+                    $pdo->commit();
+                    set_flash('success', 'Your reservation was cancelled.');
+                    redirect('student?view=history');
+                } catch (Throwable $exception) {
+                    if ($pdo->inTransaction()) $pdo->rollBack();
+                    $errors[] = $exception instanceof RuntimeException ? $exception->getMessage() : 'The reservation could not be cancelled.';
+                }
+            }
+        }
     } elseif ($action === 'add_cart') {
         $variantId = filter_input(INPUT_POST, 'variant_id', FILTER_VALIDATE_INT);
         $selectedLevel = (string) ($_POST['academic_level'] ?? '');
@@ -571,7 +617,7 @@ if ($view === 'voucher' && isset($_GET['code'])) {
     <?php elseif ($view === 'checkout'): ?>
       <section class="page-heading"><span class="overline">CHECKOUT</span><h2>Complete your reservation</h2><p>Choose a preferred payment method. Payment is handled when your order is claimed; no online payment is processed here.</p></section><div class="checkout-layout"><form method="post" class="panel checkout-form"><?= csrf_field() ?><input type="hidden" name="action" value="reserve"><label>Student name</label><input value="<?= h($fullName) ?>" readonly><label>Student ID</label><input value="<?= h($user['student_id']) ?>" readonly><label>School year</label><input value="<?= h($schoolYearDisplay((string)($activeSchoolYear['label'] ?? 'Not set'))) ?>" readonly><label for="claimDate">Preferred claiming date</label><input id="claimDate" type="date" name="preferred_claim_date" min="<?= date('Y-m-d') ?>" value="<?= h((string)($_POST['preferred_claim_date'] ?? '')) ?>" required><label for="paymentMethod">Preferred payment method</label><select id="paymentMethod" name="payment_method" required><option value="">Choose a method</option><option value="cash">Cash</option><option value="online">Online payment</option><option value="e-wallet">E-wallet</option></select><p class="checkout-payment-note">This records your preference only. The store does not process online or e-wallet payments through this page.</p><label for="notes">Notes</label><textarea id="notes" name="notes" maxlength="500" placeholder="Optional order notes"><?= h((string)($_POST['notes'] ?? '')) ?></textarea><label class="terms-accept"><input type="checkbox" name="terms_accepted" value="1" required><span>I agree to the <strong>Terms and Conditions</strong>: this is a reservation, payment is due at claiming, and I will present my student ID and voucher when picking up the order.</span></label><button class="checkout-button" <?= !$cartRows ? 'disabled' : '' ?>>Place reservation</button></form><aside class="panel summary-card"><h2>Order summary</h2><?php foreach ($cartRows as $row): ?><p><?= h($row['name']) ?> x <?= (int) $row['quantity'] ?> <b>&#8369;<?= number_format($row['price'] * $row['quantity'], 2) ?></b></p><?php endforeach; ?><hr><strong>Total: &#8369;<?= number_format($cartTotal, 2) ?></strong></aside></div>
     <?php elseif ($view === 'history'): ?>
-      <section class="page-heading"><span class="overline">ORDER RECORDS</span><h2>Reservation history</h2></section><section class="panel section-card"><div class="table-wrap"><table><thead><tr><th>Voucher</th><th>School year</th><th>Date</th><th>Items</th><th>Total</th><th>Status</th></tr></thead><tbody><?php if (!$reservations): ?><tr><td colspan="6" class="empty-state">No reservations yet.</td></tr><?php endif; ?><?php foreach ($reservations as $reservation): ?><tr><td><a href="student?view=voucher&amp;code=<?= urlencode($reservation['reservation_code']) ?>"><strong><?= h($reservation['reservation_code']) ?></strong></a></td><td><?= h($schoolYearDisplay((string)($reservation['school_year'] ?? 'Not set'))) ?></td><td><?= h(date('M d, Y', strtotime($reservation['created_at']))) ?></td><td><?= h($reservation['items'] ?: 'No item details') ?></td><td>&#8369;<?= number_format((float) $reservation['total_amount'], 2) ?></td><td><span class="status <?= h($reservation['status']) ?>"><?= h(ucwords($reservation['status'])) ?></span></td></tr><?php endforeach; ?></tbody></table></div></section>
+      <section class="page-heading"><span class="overline">ORDER RECORDS</span><h2>Reservation history</h2></section><section class="panel section-card"><div class="table-wrap"><table><thead><tr><th>Voucher</th><th>School year</th><th>Date</th><th>Items</th><th>Total</th><th>Status</th><th>Action</th></tr></thead><tbody><?php if (!$reservations): ?><tr><td colspan="7" class="empty-state">No reservations yet.</td></tr><?php endif; ?><?php foreach ($reservations as $reservation): ?><tr><td><a href="student?view=voucher&amp;code=<?= urlencode($reservation['reservation_code']) ?>"><strong><?= h($reservation['reservation_code']) ?></strong></a></td><td><?= h($schoolYearDisplay((string)($reservation['school_year'] ?? 'Not set'))) ?></td><td><?= h(date('M d, Y', strtotime($reservation['created_at']))) ?></td><td><?= h($reservation['items'] ?: 'No item details') ?></td><td>&#8369;<?= number_format((float) $reservation['total_amount'], 2) ?></td><td><span class="status <?= h($reservation['status']) ?>"><?= h(ucwords($reservation['status'])) ?></span></td><td><?php if ($reservation['status'] === 'pending'): ?><form method="post" class="student-cancel-form"><?= csrf_field() ?><input type="hidden" name="action" value="cancel_reservation"><input type="hidden" name="reservation_id" value="<?= (int) $reservation['id'] ?>"><label>Reason for cancellation<textarea name="cancellation_reason" rows="2" minlength="3" maxlength="500" required placeholder="Why are you cancelling?"></textarea></label><label>Confirm with your student password<input type="password" name="confirm_password" autocomplete="current-password" required placeholder="Your password"></label><button type="submit" class="secondary-button">Cancel reservation</button></form><?php else: ?>—<?php endif; ?></td></tr><?php endforeach; ?></tbody></table></div></section>
     <?php else: ?>
         <?php if (!$voucher): ?><section class="panel section-card empty-state">Voucher not found.</section><?php else: ?><section class="voucher panel"><div class="voucher-head"><span class="mini-seal"><img class="site-logo" src="assets/images/cscqc-estore-logo.png" alt="CSCQC E-Store"></span><div><span class="overline">DIGITAL ORDER RESERVATION VOUCHER</span><h2>CSCQC E-Store</h2></div><button type="button" class="secondary-button no-print" onclick="window.print()">Print voucher</button></div><div class="voucher-code"><?= h($voucher['reservation_code']) ?></div><dl><div><dt>Pre-order ID</dt><dd><?= h($voucher['reservation_code']) ?></dd></div><div><dt>Student</dt><dd><?= h($fullName) ?></dd></div><div><dt>Student ID</dt><dd><?= h($user['student_id']) ?></dd></div><div><dt>School year</dt><dd><?= h((string)($voucher['school_year'] ?? '—')) ?></dd></div><div><dt>Created</dt><dd><?= h(date('M d, Y g:i A', strtotime($voucher['created_at']))) ?></dd></div><div><dt>Claiming date</dt><dd><?= h(date('M d, Y', strtotime($voucher['preferred_claim_date']))) ?></dd></div><div><dt>Preferred payment</dt><dd><?= h(ucwords(str_replace('-', ' ', (string)($voucher['payment_method'] ?? 'cash')))) ?></dd></div><div><dt>Status</dt><dd><?= h(ucwords($voucher['status'])) ?></dd></div></dl><h3>Reserved items</h3><ul><?php foreach (explode('||', (string) $voucher['items']) as $item): ?><li><?= h($item) ?></li><?php endforeach; ?></ul><?php if (!empty($voucher['notes'])): ?><p><strong>Order notes:</strong> <?= h($voucher['notes']) ?></p><?php endif; ?><?php if (!empty($voucher['cancellation_reason'])): ?><p><strong>Cancellation reason:</strong> <?= h($voucher['cancellation_reason']) ?></p><?php endif; ?><div class="voucher-total">Total payable on campus: <strong>&#8369;<?= number_format((float) $voucher['total_amount'], 2) ?></strong></div><p>Present this voucher and your CSCQC student ID when claiming your order.</p></section><?php endif; ?>
     <?php endif; ?>

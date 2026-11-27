@@ -159,6 +159,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const cancelFields = row.querySelector('[data-cancel-fields]');
       const reasonField = cancelFields?.querySelector('[name="cancellation_reason"]');
       const passwordField = cancelFields?.querySelector('[name="confirm_password"]');
+      passwordField?.closest('label')?.remove();
       const reservationForm = row.querySelector('.reservation-action');
       const claimCodeField = document.createElement('input');
       claimCodeField.type = 'hidden';
@@ -182,7 +183,6 @@ document.addEventListener('DOMContentLoaded', () => {
         const cancelling = select?.value === 'cancelled' && !terminal;
         if (cancelFields) cancelFields.hidden = !cancelling;
         if (reasonField) reasonField.required = Boolean(cancelling);
-        if (passwordField) passwordField.required = Boolean(cancelling);
       };
       select?.addEventListener('change', updateCancelFields);
       updateCancelFields();

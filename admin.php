@@ -61,12 +61,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if ($reasonLength === false || $reasonLength < 3 || $reasonLength > 500) {
                     throw new RuntimeException('Enter a cancellation reason (3 to 500 characters).');
                 }
-                $passwordQuery = db()->prepare('SELECT password FROM users WHERE id = :id AND role IN (\'admin\',\'staff\') AND status = \'active\'');
-                $passwordQuery->execute(['id' => (int) $staff['id']]);
-                $storedPassword = (string) ($passwordQuery->fetchColumn() ?: '');
-                if ($storedPassword === '' || !password_verify((string) ($_POST['confirm_password'] ?? ''), $storedPassword)) {
-                    throw new RuntimeException('Enter your current staff password to confirm cancellation.');
-                }
             }
             $pdo = db();
                 $pdo->beginTransaction();
