@@ -21,7 +21,7 @@ if ($view === 'reservations' && $selectedOrderId < 1 && $requestedOrderCode !== 
     $orderIdQuery->execute(['code' => $requestedOrderCode]);
     $selectedOrderId = (int) $orderIdQuery->fetchColumn();
 }
-if ($view === 'products') ensure_product_media_table();
+if (in_array($view, ['products', 'reservations'], true)) ensure_product_media_table();
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!verify_csrf()) { set_flash('error', 'Form session expired.'); redirect('manage?view=' . urlencode($view)); }
@@ -265,7 +265,15 @@ unset($reservationLabelRow);
 if ($view === 'reservations' && $reservations) {
     $reservationIds = array_map(static fn(array $row): int => (int) $row['id'], $reservations);
     $idSlots = implode(',', array_fill(0, count($reservationIds), '?'));
-    $itemQuery = db()->prepare("SELECT reservation_id,product_name,variant_name,quantity,unit_price,subtotal FROM reservation_items WHERE reservation_id IN ({$idSlots}) ORDER BY reservation_id,id");
+    $itemQuery = db()->prepare("SELECT ri.reservation_id,ri.product_name,ri.variant_name,ri.quantity,ri.unit_price,ri.subtotal,
+            COALESCE(CASE WHEN pm.product_id IS NOT NULL THEN CONCAT('product-image.php?id=',p.id) END,
+                (SELECT pi.image_path FROM product_images pi WHERE pi.product_id=p.id AND pi.is_active=1 ORDER BY pi.sort_order,pi.id LIMIT 1),
+                p.image_path) AS image_path
+        FROM reservation_items ri
+        LEFT JOIN product_variants pv ON pv.id=ri.variant_id
+        LEFT JOIN products p ON p.id=pv.product_id
+        LEFT JOIN product_media pm ON pm.product_id=p.id
+        WHERE ri.reservation_id IN ({$idSlots}) ORDER BY ri.reservation_id,ri.id");
     $itemQuery->execute($reservationIds);
     foreach ($itemQuery->fetchAll() as $item) $reservationItemsById[(int)$item['reservation_id']][] = $item;
 }

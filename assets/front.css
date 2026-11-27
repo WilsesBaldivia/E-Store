@@ -344,3 +344,9 @@ body.zoom-open{overflow:hidden}
 .student-cancel-card textarea,.student-cancel-card input{width:100%;min-height:42px;padding:10px 12px;border:1px solid #e4c7c3;border-radius:9px;background:#fff;color:#173b30;font:13px 'DM Sans',sans-serif}
 .student-cancel-card textarea{resize:vertical}
 .student-cancel-card .cart-confirm-actions{margin-top:5px}
+.ready-order-notice{display:flex;align-items:flex-start;gap:13px;margin:15px 0;padding:15px 18px;border:1px solid #a8d8bf;border-radius:14px;background:linear-gradient(110deg,#eaf7ee,#f7fbf4);color:#174637;box-shadow:0 8px 22px #164d3210}
+.ready-order-notice-icon{display:grid;place-items:center;flex:0 0 38px;width:38px;height:38px;border-radius:11px;background:#d5efdf;color:#08734f;font-size:21px}
+.ready-order-notice>div{flex:1;min-width:0}.ready-order-notice strong{font-size:13px}.ready-order-notice p{margin:5px 0 0;color:#4f6b5d;font-size:11px;line-height:1.5;overflow-wrap:anywhere}
+.ready-order-notice>a{flex:0 0 auto;align-self:center;color:#08734f;font-size:11px;font-weight:800;text-decoration:none}
+.ready-count-badge{display:inline-grid;place-items:center;min-width:20px;height:20px;margin-left:auto;padding:0 5px;border-radius:50%;background:#d9534f;color:#fff;font-size:10px;font-weight:800}
+@media(max-width:600px){.ready-order-notice{flex-wrap:wrap;padding:13px}.ready-order-notice>a{margin-left:51px}}

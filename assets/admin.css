@@ -154,3 +154,5 @@ form:has(input[name="action"][value="product"]) input[name="name"],form:has(inpu
 .reservations-table [data-label="Voucher"] a{color:inherit;text-decoration:none}.reservations-table [data-label="Voucher"] a:hover{text-decoration:underline;color:#08664b}
 .reservation-cancel-button{grid-column:1/-1!important;display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:40px;padding:9px 13px;border:1px solid #eccac5;border-radius:10px;background:#fff7f6;color:#a14138;font-weight:800;cursor:pointer}
 .reservation-cancel-button:hover{background:#fce9e6;border-color:#dfa9a2}
+.reservation-lookup-items article{display:grid;grid-template-columns:58px minmax(0,1fr);align-items:center;gap:10px}
+.reservation-item-image{grid-row:span 2;width:58px;height:58px;object-fit:contain;border:1px solid #e2eae3;border-radius:10px;background:#fff}

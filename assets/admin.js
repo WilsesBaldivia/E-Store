@@ -294,6 +294,15 @@ document.addEventListener('DOMContentLoaded', () => {
         } else {
           items.forEach((item) => {
             const itemLine = document.createElement('article');
+            if (item.image_path) {
+              const image = document.createElement('img');
+              image.className = 'reservation-item-image';
+              image.src = item.image_path;
+              image.alt = '';
+              image.loading = 'lazy';
+              image.addEventListener('error', () => image.remove(), { once: true });
+              itemLine.append(image);
+            }
             const name = document.createElement('strong');
             name.textContent = item.product_name || 'Item';
             const variant = document.createElement('span');
