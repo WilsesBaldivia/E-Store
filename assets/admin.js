@@ -481,6 +481,10 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   const inventorySearch = document.querySelector('[data-inventory-search]');
+  document.querySelectorAll('.stock-form input[name="stock"]').forEach((field) => {
+    field.max = '50';
+    field.title = 'Maximum total stock: 50 per size';
+  });
   const inventoryGroups = [...document.querySelectorAll('[data-inventory-group]')];
   const inventoryEmpty = document.querySelector('[data-inventory-search-empty]');
   const inventoryCount = document.querySelector('[data-inventory-search-count]');
