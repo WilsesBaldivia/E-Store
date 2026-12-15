@@ -45,15 +45,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($update->rowCount() < 1) throw new RuntimeException('Student account not found or already unchanged.');
         } elseif ($action === 'stock') {
             $requestedStock = filter_var($_POST['stock'] ?? null, FILTER_VALIDATE_INT);
-            if ($requestedStock === false || $requestedStock < 0 || $requestedStock > 50) {
-                throw new RuntimeException('Stock quantity must be between 0 and 50 per size.');
+            if ($requestedStock === false || $requestedStock < 0 || $requestedStock > 200) {
+                throw new RuntimeException('Stock quantity must be between 0 and 200 per size.');
             }
             $reservedQuery = db()->prepare('SELECT reserved_quantity FROM inventory WHERE variant_id = :id');
             $reservedQuery->execute(['id' => (int) ($_POST['id'] ?? 0)]);
             $reservedQuantity = $reservedQuery->fetchColumn();
             if ($reservedQuantity === false) throw new RuntimeException('Inventory item not found.');
-            if ((int) $reservedQuantity > 50) {
-                throw new RuntimeException('This item has more than 50 units reserved, so its stock cannot be reduced to the 50-unit limit yet.');
+            if ((int) $reservedQuantity > 200) {
+                throw new RuntimeException('This item has more than 200 units reserved, so its stock cannot be reduced to the 200-unit limit yet.');
             }
             $update = db()->prepare('UPDATE inventory SET stock_quantity = GREATEST(reserved_quantity, :stock) WHERE variant_id = :id');
             $update->execute(['stock' => $requestedStock, 'id' => (int) $_POST['id']]);
